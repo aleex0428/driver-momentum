@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.3.0
+
+Rain, and a Form Guide a quarter of the size.
+
+### Added
+- **Drivers have a hand in the wet.** When the track gets wet, some shine and some are lost, and the order changes: the weekend's form counts less and each driver's hand counts more, little by little as the water comes and goes. A few recognised rain specialists always have a good one. Everybody else's comes from their experience and awareness and a roll your career keeps, so two careers don't have the same ones.
+- **More mistakes in the wet,** most of them from the drivers who are lost in it.
+- **Rain,** a new setting: Off, Light, Normal (default) or Strong.
+- **Battle:** in a race the key opens the cars around you first: two ahead and two behind, with the gap and what their form says.
+- **Any key you like** for the Form Guide: keyboard, mouse or pad, and a button of your steering wheel. The one you had picked stays.
+- **The Form Guide can be moved and resized** in the game's HUD editor, like the strip.
+
+### Changed
+- **A new Form Guide, drawn from scratch.** It takes 5 to 9 % of the screen instead of 36 %, with bigger letters. The whole grid is on one tower with pages: Form, Last 5 races and Rain. Tap the key for the next page, hold it to close.
+- **The strip on track** shows the positions and the gaps, with bigger names.
+- The Form Guide size setting is gone: the HUD editor does it.
+- **Needs Swofty Launcher 1.13.51 or later.**
+
+### Fixed
+- **A race lost for the streaks if you watched its highlights.** Opening View Highlights after a career race made Driver Momentum take it for a restart, so nobody's streak or last results moved. It counts now, unless you run that race again.
+- **Cars changed during the highlights.** The forms were put on the cars of the playback too. Nothing is touched there now.
+- **A form showed at half its size in the wet,** because the game's grip lever only works in the dry. The engine's power now takes its place as the track gets wet.
+- **The reminder of the key was almost never seen:** its seven seconds ran out behind the track's intro. It waits for the race HUD now.
+- **A restarted race could be counted** when a practice or qualifying had ended before it.
+
 ## 0.2.1
 
 From a player's report ("since the newest update I'm not seeing any of the previous form"):

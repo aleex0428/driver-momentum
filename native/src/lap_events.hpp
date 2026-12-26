@@ -30,7 +30,7 @@ inline void on_lap(uint32_t car)
         auto milliseconds =
             std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
         log("[driver-momentum] lap car %u %s form %+.2f P%d t=%lldms", driver.car, driver.label.c_str(),
-            double(driver.form), position, (long long)milliseconds);
+            double(form_now(driver)), position, (long long)milliseconds);
         bool just_pitted = driver.pit_crossing == crossing || driver.pit_crossing == crossing - 1;
         if (driver.last_position && !driver.human && !just_pitted) {
             int gain = driver.last_position - position;
@@ -54,9 +54,9 @@ inline void on_pit(uint32_t car)
         }
         if (driver.pit_crossing != driver.crossings && !driver.human) {
             std::string detail;
-            if (driver.form > 0.3f) {
+            if (form_now(driver) > 0.3f) {
                 detail = "In form";
-            } else if (driver.form < -0.3f) {
+            } else if (form_now(driver) < -0.3f) {
                 detail = "Out of form";
             }
             say("toast_pits", driver.label + " IN THE PITS", detail, "checkpoint");

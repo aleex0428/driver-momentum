@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
-// Driver Momentum's drawing kit: the thermal palette (ice for a cold driver, magma for a hot one), colour and text
-// helpers, and the crisp, square shapes the Form Guide is built from. Vector calls only; no textures.
+// Driver Momentum's drawing kit: the thermal palette (ice for a cold driver, magma for a hot one), its letters, and the few
+// shapes the screens are built from. 0.3.0: colour is only for what a driver's form says; everything else is white or grey
+// on one dark panel, and no text is under 14 px at 1080p. Vector calls only; no textures.
 #pragma once
 #include <swofty/overlay.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -19,14 +21,12 @@ namespace driver_form::ui {
 namespace ov = swofty::overlay;
 
 // ---- palette (RGBA) ----
-constexpr uint32_t kBase = 0x0A0C10FF;    // the drawer
-constexpr uint32_t kRaised = 0x12161CFF;  // a band on it
-constexpr uint32_t kText = 0xE9EEF2FF, kText2 = 0x9AA5B1FF, kMuted = 0x5F6A76FF, kFaint = 0x39424CFF;
-constexpr uint32_t kGrid = 0xFFFFFF07, kRule = 0xFFFFFF16;
-constexpr uint32_t kGridSoft = 0xFFFFFF04, kHead = 0xB4BEC9FF; // the drawer's faint grid; column heads, brighter
-constexpr uint32_t kDeep = 0x2D5BFFFF, kIce = 0x46D2FFFF, kCool = 0x7FA6C2FF, kNeutral = 0x56606CFF;
-constexpr uint32_t kAmber = 0xFFB547FF, kMagma = 0xFF5A1FFF, kWhiteHot = 0xFFF0D2FF;
-constexpr uint32_t kViolet = 0xB98CFFFF, kYou = 0x8FA8FFFF;
+constexpr uint32_t kPanel = 0x0B0E13EE; // the panel, a little of the track behind it
+constexpr uint32_t kStripe = 0xFFFFFF09, kTrack = 0xFFFFFF1A, kMid = 0xFFFFFF59;
+constexpr uint32_t kText = 0xF2F5F8FF, kText2 = 0xD5DCE4FF, kSoft = 0xA9B4C0FF;
+constexpr uint32_t kCold = 0x7092FFFF, kIce = 0x40BEFFFF, kNeutral = 0x9EAAB8FF, kAmber = 0xFFB23EFF, kMagma = 0xFF5C26FF;
+constexpr uint32_t kYou = 0xB7C3FFFF, kYouRow = 0x7F96FF38;
+constexpr uint32_t kWater = 0x40BEFFFF, kWaterText = 0xBFE9FFFF, kWaterChip = 0x103247FF, kDryish = 0xD0967AFF;
 
 inline uint32_t alpha(uint32_t rgba, float a)
 {
@@ -46,12 +46,12 @@ inline uint32_t mix(uint32_t a, uint32_t b, float t)
     return out;
 }
 
-// The thermal scale: -1 deep blue, -0.5 ice, 0 graphite, +0.5 amber, +1 magma.
+// The thermal scale: -1 cold blue, -0.5 ice, 0 grey, +0.5 amber, +1 magma. Every step reads on the panel (5.9 or more).
 inline uint32_t thermal(float v)
 {
     v = std::clamp(v, -1.0f, 1.0f);
     if (v < -0.5f)
-        return mix(kDeep, kIce, (v + 1.0f) * 2.0f);
+        return mix(kCold, kIce, (v + 1.0f) * 2.0f);
     if (v < 0.0f)
         return mix(kIce, kNeutral, (v + 0.5f) * 2.0f);
     if (v < 0.5f)
@@ -59,18 +59,8 @@ inline uint32_t thermal(float v)
     return mix(kAmber, kMagma, (v - 0.5f) * 2.0f);
 }
 
-// ---- time ----
-inline float clock_s()
-{
-    static const auto start = std::chrono::steady_clock::now();
-    return std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
-}
-
-// 0..1..0 once per period
-inline float pulse(float period, float phase = 0)
-{
-    return 0.5f - 0.5f * std::cos((clock_s() / period + phase) * 6.2831853f);
-}
+// a driver's hand in the wet: water blue for a good one, clay for a weak one
+inline uint32_t rain_colour(float hand) { return hand >= 0 ? mix(kNeutral, kWater, hand * 2) : mix(kNeutral, kDryish, -hand * 2); }
 
 inline float ease_out(float t)
 {
@@ -78,21 +68,24 @@ inline float ease_out(float t)
     return 1 - (1 - t) * (1 - t) * (1 - t);
 }
 
-inline float ease_in_out(float t)
-{
-    t = std::clamp(t, 0.0f, 1.0f);
-    return t < 0.5f ? 4 * t * t * t : 1 - std::pow(-2 * t + 2, 3.0f) / 2;
+// ---- text ----
+// the addon's own letters (data/fonts, Saira Semi Condensed, SIL OFL); without them the launcher's
+inline constexpr const char *kFont = "dm-semibold", *kFontBold = "dm-bold";
+inline std::atomic<bool> g_fonts{false};
+
+namespace at {
+constexpr uint32_t left = ov::align::left | ov::align::middle, right = ov::align::right | ov::align::middle,
+                   centre = ov::align::center | ov::align::middle;
 }
 
-// ---- text ----
-inline ov::TextStyle ts(float size, uint32_t rgba = kText, uint32_t align = ov::align::left | ov::align::top,
-                        float tracking = 0)
+inline ov::TextStyle ts(float size, uint32_t rgba = kText, uint32_t align = at::left, bool bold = false)
 {
     ov::TextStyle s;
     s.size = size;
     s.rgba = rgba;
     s.align = align;
-    s.tracking = tracking;
+    if (g_fonts.load(std::memory_order_relaxed))
+        s.font = bold ? kFontBold : kFont;
     return s;
 }
 
@@ -101,8 +94,10 @@ inline float text_w(ov::Paint *p, const ov::TextStyle &s, std::string_view t)
 {
     static std::unordered_map<std::string, float> cache;
     char head[48];
-    std::snprintf(head, sizeof head, "%.2f|%.2f|", s.size, s.tracking);
+    std::snprintf(head, sizeof head, "%.2f|", s.size);
     std::string key(head);
+    key.append(s.font);
+    key += '|';
     key.append(t);
     if (auto it = cache.find(key); it != cache.end())
         return it->second;
@@ -114,22 +109,22 @@ inline float text_w(ov::Paint *p, const ov::TextStyle &s, std::string_view t)
     return w;
 }
 
-// text cut to a width with "..."
+// text cut to a width with "."
 inline std::string fit(ov::Paint *p, const ov::TextStyle &s, std::string t, float max_w)
 {
     if (text_w(p, s, t) <= max_w)
         return t;
-    while (!t.empty() && text_w(p, s, t + "...") > max_w) {
-        t.pop_back();
-        while (!t.empty() && (static_cast<unsigned char>(t.back()) & 0xC0) == 0x80)
+    while (!t.empty() && (text_w(p, s, t + ".") > max_w || t.back() == '-' || t.back() == ' ')) {
+        while (t.size() > 1 && (static_cast<unsigned char>(t.back()) & 0xC0) == 0x80) // a letter of more than a byte, whole
             t.pop_back();
+        t.pop_back();
     }
-    return t + "...";
+    return t + ".";
 }
 
 // ---- shapes ----
 
-// a filled polygon from points
+// a filled convex polygon from points
 inline void shape(ov::Paint *p, std::initializer_list<float> xy, uint32_t col)
 {
     float pts[16];
@@ -143,38 +138,46 @@ inline void shape(ov::Paint *p, std::initializer_list<float> xy, uint32_t col)
 inline void triangle(ov::Paint *p, float cx, float cy, float s, bool up, uint32_t col)
 {
     if (up)
-        shape(p, {cx - s, cy + s * 0.55f, cx + s, cy + s * 0.55f, cx, cy - s * 0.75f}, col);
+        shape(p, {cx - s, cy + s * 0.7f, cx + s, cy + s * 0.7f, cx, cy - s * 0.8f}, col);
     else
-        shape(p, {cx - s, cy - s * 0.55f, cx + s, cy - s * 0.55f, cx, cy + s * 0.75f}, col);
+        shape(p, {cx - s, cy - s * 0.7f, cx + s, cy - s * 0.7f, cx, cy + s * 0.8f}, col);
 }
 
-inline void diamond(ov::Paint *p, float cx, float cy, float r, uint32_t col)
+inline void cross(ov::Paint *p, float cx, float cy, float s, float t, uint32_t col)
 {
-    shape(p, {cx, cy - r, cx + r, cy, cx, cy + r, cx - r, cy}, col);
+    ov::line(p, cx - s, cy - s, cx + s, cy + s, t, col);
+    ov::line(p, cx + s, cy - s, cx - s, cy + s, t, col);
 }
 
-// corner brackets around a box: the frame of the drawer's readouts
-inline void brackets(ov::Paint *p, float x, float y, float w, float h, float len, float t, uint32_t col)
+// a drop of water: full for a good hand in the wet; empty and struck through for a weak one
+inline void drop(ov::Paint *p, float cx, float cy, float s, bool good)
 {
-    ov::rect(p, x, y, len, t, col);
-    ov::rect(p, x, y, t, len, col);
-    ov::rect(p, x + w - len, y, len, t, col);
-    ov::rect(p, x + w - t, y, t, len, col);
-    ov::rect(p, x, y + h - t, len, t, col);
-    ov::rect(p, x, y + h - len, t, len, col);
-    ov::rect(p, x + w - len, y + h - t, len, t, col);
-    ov::rect(p, x + w - t, y + h - len, t, len, col);
+    constexpr int kArc = 14;
+    float xy[2 * (kArc + 2)];
+    const float r = s * 0.72f, y = cy + s * 0.34f;
+    int n = 0;
+    xy[n++] = cx;
+    xy[n++] = cy - s;
+    for (int i = 0; i <= kArc; ++i) { // round the bottom, from one side's tangent to the other's
+        const float a = -0.42f + (3.14159265f + 0.84f) * float(i) / float(kArc);
+        xy[n++] = cx + std::cos(a) * r;
+        xy[n++] = y + std::sin(a) * r;
+    }
+    if (good) {
+        ov::polygon(p, xy, uint32_t(n / 2), kWater);
+        return;
+    }
+    ov::polyline(p, xy, uint32_t(n / 2), std::max(1.0f, s * 0.24f), kDryish, true);
+    ov::line(p, cx - s * 0.9f, cy + s * 0.9f, cx + s * 0.9f, cy - s * 0.9f, std::max(1.0f, s * 0.26f), kDryish);
 }
 
-// a square key cap, outlined; returns its width
-inline float keycap(ov::Paint *p, float x, float y, std::string_view label, float k, uint32_t col = kText)
+// a key's cap; returns its width
+inline float keycap(ov::Paint *p, float x, float cy, std::string_view label, float k)
 {
-    ov::TextStyle s = ts(12 * k, col, ov::align::center | ov::align::middle, 1.0f * k);
-    float w = std::max(28 * k, text_w(p, s, label) + 14 * k), h = 22 * k;
-    ov::rect(p, x, y, w, h, 0xFFFFFF0C);
-    ov::rect_outline(p, x, y, w, h, 1 * k, alpha(col, 0.55f));
-    ov::rect(p, x, y + h - 2 * k, w, 2 * k, alpha(col, 0.55f));
-    ov::text(p, x + w / 2, y + h / 2 - 1 * k, s, label);
+    ov::TextStyle s = ts(14 * k, kText, at::centre, true);
+    const float w = std::max(28 * k, text_w(p, s, label) + 12 * k), h = 20 * k;
+    ov::rect_rounded(p, x, cy - h / 2, w, h, 4 * k, 0xFFFFFF26);
+    ov::text(p, x + w / 2, cy, s, label);
     return w;
 }
 

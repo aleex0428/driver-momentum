@@ -284,6 +284,61 @@ inline void log_results(const std::vector<momentum::Result> &results)
     }
 }
 
+// 0.3.0: the game also says "restart" when the player opens the highlights after the race, and plays it back in a new
+// session: that race did happen (0.2.1 lost it for the streaks). It waits here and is counted, unless somebody drives that
+// weekend again. While it waits no grid is built (driver_form.cpp), so the book stays at its weekend.
+inline RaceToCount g_held;
+inline std::string g_held_career, g_held_weekend, g_held_track; // where it was run
+inline std::string g_track;                                     // this session's track, from the event context; "" unknown
+
+inline void count_taken(RaceToCount r);
+
+// the career got its own id (its first save can come between the flag and the highlights): the race goes with it
+inline void held_follows(const std::string &from, const std::string &to)
+{
+    if (g_held.due && from != to && g_held_career == from)
+        g_held_career = to;
+}
+
+inline void count_held(const char *when)
+{
+    RaceToCount r = std::move(g_held);
+    g_held = RaceToCount{};
+    if (!r.due)
+        return;
+    if (g_held_career != g_career || g_held_weekend != g_book.weekend) {
+        log("[driver-momentum] race not counted (%s): it was in '%s' of %s and the book is at '%s' of %s", when, g_held_weekend.c_str(),
+            g_held_career.c_str(), g_book.weekend.c_str(), g_career.c_str());
+        return;
+    }
+    log("[driver-momentum] the race that waited is counted (%s)", when);
+    count_taken(std::move(r));
+}
+
+// Whether the session somebody is driving now is the held race's weekend run again: the same round (the same track, when
+// either has no round), and not a sprint's weekend going on to its qualifying or its race.
+inline bool held_run_again(const std::string &weekend, const std::string &track, int type)
+{
+    auto round = [](const std::string &key) { return key.rfind("round:", 0) == 0; };
+    const bool same = round(weekend) && round(g_held_weekend) ? weekend == g_held_weekend
+                                                              : track.empty() || g_held_track.empty() || track == g_held_track;
+    const bool goes_on = type == int(events::SessionType::race) || type == int(events::SessionType::qualifying);
+    return same && !(g_held.sprint && goes_on);
+}
+
+// Somebody drives while a race waits.
+inline void settle_held()
+{
+    if (!g_held.due)
+        return;
+    if (held_run_again(weekend_key(), g_track, g_session_type)) {
+        log("[driver-momentum] race not counted: it was run again");
+        g_held = RaceToCount{};
+    } else {
+        count_held("the weekend goes on");
+    }
+}
+
 // Counts the race taken at the session's end. reason: why the session ended (session.end's a: 0 it ended, 1 a
 // restart, 2 unloading while open; -1 not told).
 inline void count_race(int reason = -1)
@@ -293,9 +348,20 @@ inline void count_race(int reason = -1)
     if (!r.due)
         return;
     if (reason == 1) {
-        log("[driver-momentum] race not counted: the session was restarted");
+        log("[driver-momentum] race not counted for now: the session was restarted, or its highlights come");
+        if (r.why_not.empty()) {
+            g_held = std::move(r);
+            g_held_career = g_career;
+            g_held_weekend = g_book.weekend;
+            g_held_track = g_track;
+        }
         return;
     }
+    count_taken(std::move(r));
+}
+
+inline void count_taken(RaceToCount r)
+{
     if (!r.why_not.empty()) {
         log("[driver-momentum] race not counted: %s (%zu car(s) from the %s)", r.why_not.c_str(), r.results.size(), r.from);
         return;

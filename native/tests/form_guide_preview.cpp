@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Draws the Form Guide into SVG files without the game: the core's overlay is replaced by a small SVG writer (Silly
 // Season's preview writer), and the rows come from careers the engine plays. Text widths are an estimate of the
-// game's font (Titillium Web SemiBold). tools\render_svgs.py turns the SVG files into PNG.
+// game's letters (Saira Semi Condensed). tools\render_svgs.py turns the SVG files into PNG.
 //
 //   form_guide_preview.exe <out dir>
 #include <swofty/mixin.hpp>
 
 #include "../src/form_guide.hpp"
 #include "../src/momentum.hpp"
+#include "../src/rain.hpp"
 
 #include <cstdarg>
 #include <cstdio>
@@ -31,25 +32,14 @@ std::string col(uint32_t rgba, const char *what)
     return b;
 }
 
-float char_w(uint32_t c)
+// the advances of Saira Semi Condensed (SemiBold, Bold), thousandths of its size, from the space to '~' and the minus sign
+constexpr int kAdvance[2][96] = {{216,272,392,663,476,785,644,225,308,308,427,508,249,335,249,354,575,346,532,523,560,539,572,496,589,572,249,249,509,508,509,450,822,595,587,488,594,520,486,582,626,272,337,586,463,800,628,613,564,613,589,536,501,607,574,870,590,541,526,327,354,326,420,364,223,497,518,404,518,493,352,517,524,245,245,491,245,775,524,507,518,518,349,438,342,524,478,736,491,524,456,325,262,325,477,508},
+                                 {218,295,429,651,476,805,645,245,323,323,430,508,271,337,271,369,574,354,535,526,564,542,573,500,588,573,271,271,509,508,509,456,827,602,588,490,596,524,490,583,621,281,353,594,466,805,624,612,567,609,592,537,507,602,577,871,598,554,534,342,369,341,413,374,241,499,518,405,518,494,368,518,524,255,255,504,255,774,524,507,518,519,363,438,357,524,486,747,500,524,463,340,267,340,479,508}};
+float char_w(uint32_t c, bool bold = false)
 {
-    if (c == ' ')
-        return 0.24f;
-    if (c == 'i' || c == 'l' || c == 'j' || c == '.' || c == ',' || c == ':' || c == ';' || c == '\'' || c == '!' || c == '|')
-        return 0.24f;
-    if (c == 'I')
-        return 0.27f;
-    if (c == 'm' || c == 'w')
-        return 0.78f;
-    if (c == 'M' || c == 'W')
-        return 0.85f;
-    if (c >= 'A' && c <= 'Z')
-        return 0.62f;
-    if (c >= '0' && c <= '9')
-        return 0.53f;
-    if (c == 'f' || c == 't' || c == 'r')
-        return 0.36f;
-    return 0.5f;
+    if (c == 0x2212)
+        return kAdvance[bold][95] / 1000.0f;
+    return (c >= 32 && c < 127 ? kAdvance[bold][c - 32] : 560) / 1000.0f;
 }
 
 std::vector<uint32_t> codepoints(std::string_view s)
@@ -70,12 +60,12 @@ std::vector<uint32_t> codepoints(std::string_view s)
     return cps;
 }
 
-float line_w(std::string_view s, float px, float tracking)
+float line_w(std::string_view s, float px, float tracking, bool bold = false)
 {
     float w = 0;
     auto cps = codepoints(s);
     for (uint32_t c : cps)
-        w += char_w(c >= 0xC0 && c < 0x180 ? 'a' : c) * px + tracking;
+        w += char_w(c, bold) * px + tracking;
     return w;
 }
 
@@ -157,7 +147,7 @@ void measure_styled(const SwoftyPaint *, const SwoftyTextStyle *s, const char *t
     auto lines = wrap(t, s->px, s->tracking, s->max_width);
     float mw = 0;
     for (auto &l : lines)
-        mw = std::max(mw, line_w(l, s->px, s->tracking));
+        mw = std::max(mw, line_w(l, s->px, s->tracking, s->font_id && std::string_view(s->font_id) == ui::kFontBold));
     *w = mw;
     *h = s->px + (lines.size() - 1) * s->px * s->line_height;
 }
@@ -171,8 +161,9 @@ void text_styled(SwoftyPaint *, float x, float y, const SwoftyTextStyle *s, cons
     for (size_t i = 0; i < lines.size(); ++i) {
         char b[260];
         std::snprintf(b, sizeof b,
-                      "<text x=\"%.1f\" y=\"%.1f\" font-size=\"%.1f\" letter-spacing=\"%.2f\" text-anchor=\"%s\" ", x,
-                      top + i * s->px * s->line_height + s->px * 0.80f, s->px, s->tracking, anchor);
+                      "<text x=\"%.1f\" y=\"%.1f\" font-size=\"%.1f\" letter-spacing=\"%.2f\" text-anchor=\"%s\" font-weight=\"%d\" ", x,
+                      top + i * s->px * s->line_height + s->px * 0.85f, s->px, s->tracking, anchor,
+                      s->font_id && std::string_view(s->font_id) == ui::kFontBold ? 700 : 600);
         std::string shadow;
         if (s->shadow_rgba & 0xFF) {
             char f[200];
@@ -372,8 +363,8 @@ void begin()
     char b[400];
     std::snprintf(b, sizeof b,
                   "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%.0f\" height=\"%.0f\" viewBox=\"0 0 %.0f %.0f\" "
-                  "font-family=\"'Titillium Web', sans-serif\" font-weight=\"600\">\n"
-                  "<style>@import url('https://fonts.googleapis.com/css2?family=Titillium+Web:wght@600&amp;display=block');</style>\n",
+                  "font-family=\"'Saira Semi Condensed', sans-serif\" font-weight=\"600\">\n"
+                  "<style>@import url('https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@600;700&amp;display=block');</style>\n",
                   W, H, W, H);
     out += b;
     // a stand-in for the game behind the overlay: a dusky track, the race HUD's tower on the left
@@ -384,6 +375,13 @@ void begin()
     char tower[200];
     std::snprintf(tower, sizeof tower, "<rect x=\"%.0f\" y=\"%.0f\" width=\"%.0f\" height=\"%.0f\" fill=\"#000000\" fill-opacity=\"0.55\"/>\n",
                   W * 0.03f, H * 0.12f, W * 0.13f, H * 0.62f);
+    out += tower;
+    // the map and the car's data
+    std::snprintf(tower, sizeof tower, "<rect x=\"%.0f\" y=\"%.0f\" width=\"%.0f\" height=\"%.0f\" fill=\"#000000\" fill-opacity=\"0.45\"/>\n",
+                  W * 0.03f, H * 0.78f, W * 0.13f, H * 0.18f);
+    out += tower;
+    std::snprintf(tower, sizeof tower, "<rect x=\"%.0f\" y=\"%.0f\" width=\"%.0f\" height=\"%.0f\" fill=\"#000000\" fill-opacity=\"0.45\"/>\n",
+                  W - H * 0.35f, H * 0.80f, H * 0.32f, H * 0.17f);
     out += tower;
 }
 
@@ -404,7 +402,7 @@ const char *kNames[] = {"ACKERMANN", "BELLAMY", "CASTILLO", "DUBOIS", "EKSTROM",
                         "BRANDENBURGER", "CHAKRABORTY", "DOMINGUEZ"};
 
 // A career of `rounds` races on a made-up grid, then this weekend's Form Guide rows.
-guide::Data career(int rounds, momentum::Level level, unsigned seed, bool career_mode, int cars = 22)
+guide::Data career(int rounds, momentum::Level level, unsigned seed, bool career_mode, int cars = 22, float water = 0)
 {
     std::mt19937 random(seed);
     std::vector<momentum::Entrant> grid;
@@ -442,20 +440,28 @@ guide::Data career(int rounds, momentum::Level level, unsigned seed, bool career
     }
     guide::Data data;
     data.career = career_mode;
-    data.level = momentum::name_of(level);
-    data.level_roll = book.level;
-    data.races = book.races;
-    data.session = rounds % 3 == 0 ? "RACE" : rounds % 3 == 1 ? "QUALIFYING" : "PRACTICE";
-    data.round = career_mode ? rounds + 1 : 0;
+    data.race = rounds % 3 == 0;
+    data.rain = true;
+    data.water = water;
+    static const uint32_t kTeams[] = {0xFF8000, 0x27F4D2, 0xE8002D, 0x3671C6, 0x229971, 0x64C4FF, 0xB6BABD, 0x6692FF, 0xF50537, 0xC8A86B, 0x0093CC, 0x9B5DE5, 0x7A8B00};
+    std::vector<float> hands;
+    float mean = 0;
+    for (const auto &e : grid) {
+        hands.push_back(e.human ? 0.0f : rain::raw_hand("", e.ratings, 77 + seed, e.stat));
+        mean += hands.back() / float(grid.size() - (career_mode ? 1 : 0));
+    }
+    rain::Water track;
+    track.step(1, water);
     int moments = 0;
     for (const auto &e : grid) {
         guide::Row row;
         row.label = kNames[e.stat - 1];
         row.human = e.human;
-        row.form = e.human ? 0.0f : book.forms[e.stat];
-        row.pace = row.form < 0 ? -row.form * 1.5f * 0.6f : -row.form * 1.5f; // "Normal" strength
+        row.hand = e.human ? 0.0f : std::clamp(hands[e.stat - 1u] - mean, -1.0f, 1.0f);
+        row.form = e.human ? 0.0f : rain::form_in(book.forms[e.stat], row.hand, track.wet(), rain::Level::normal);
+        row.team = kTeams[((e.stat - 1) / 2) % 13];
         // a few drivers in a moment, as in a race
-        if (!e.human && data.session == "RACE" && (e.stat % 7 == 3) && moments < 3) {
+        if (!e.human && data.race && (e.stat % 7 == 3) && moments < 3) {
             row.moment = moments == 0 ? guide::Moment::hot : moments == 1 ? guide::Moment::bad : guide::Moment::mistake;
             moments++;
         }
@@ -478,56 +484,76 @@ guide::Data career(int rounds, momentum::Level level, unsigned seed, bool career
     return data;
 }
 
-// the compact view's three, as the plugin picks them in a race: the cars around yours and your teammate; outside a
-// race (0.2.0, players' reports): the most and the least in form, whose long role ran into the name
-guide::Data with_compact(guide::Data d, bool race = true)
+// the cars around yours, as the plugin finds them in a race; outside one, the most and the least in form
+guide::Data around(guide::Data d, bool race = true, bool longer = false)
 {
-    size_t you = 0;
-    for (size_t i = 0; i < d.rows.size(); i++)
-        if (d.rows[i].human)
-            you = i;
-    const char *race_roles[] = {"AHEAD", "BEHIND", "TEAMMATE"};
-    const char *other_roles[] = {"IN FORM", "OUT OF FORM", "TEAMMATE"};
-    const char *const *roles = race ? race_roles : other_roles;
-    size_t picks[] = {3, 9, 6};
-    for (int i = 0; i < 3; i++) {
-        guide::Row r = d.rows[std::min(picks[i], d.rows.size() - 1)];
-        r.role = roles[i];
-        if (i == 0)
-            r.moment = guide::Moment::hot;
-        d.compact.push_back(r);
+    const char *names[] = {"ALVAREZ-MONTENEGRO", "BRANDENBURGER", "CHAKRABORTY", "MONTGOMERY-SMITH"};
+    d.race = race;
+    const guide::Row you = d.rows.back();
+    const size_t picks[] = {3, 10, 14, 17};
+    const float gaps[] = {3.4f, 1.1f, -0.8f, -12.6f};
+    for (int i = 0; i < 4 && race; i++) {
+        if (i == 2) {
+            d.battle.push_back(you);
+            d.battle.back().position = 9;
+        }
+        guide::Row r = d.rows[picks[i]];
+        r.position = i < 2 ? 7 + i : 8 + i;
+        r.gap = gaps[i];
+        r.moment = i == 1 ? guide::Moment::hot : i == 3 ? guide::Moment::mistake : guide::Moment::none;
+        if (longer)
+            r.label = names[i];
+        d.battle.push_back(r);
     }
-    (void)you;
+    if (race) {
+        d.compact = {d.battle[1], d.battle[3], d.rows[6]};
+        d.compact[0].moment = guide::Moment::none;
+        d.compact[1].moment = guide::Moment::bad;
+        d.compact[2].role = "MATE";
+    } else {
+        d.compact = {d.rows.front(), d.rows[d.rows.size() - 2], d.rows[6]};
+        const char *roles[] = {"HOT", "COLD", "MATE"};
+        for (int i = 0; i < 3; i++) {
+            d.compact[size_t(i)].role = roles[i];
+            if (longer)
+                d.compact[size_t(i)].label = names[i];
+        }
+    }
     return d;
 }
 
-void shot(const std::filesystem::path &dir, const char *name, float w, float h, const guide::Data &data, float t = 10,
-          bool hint = false, float size = 1.0f, bool compact = false)
+enum class What { battle, form, season, rain, strip, hint, learn };
+
+void shot(const std::filesystem::path &dir, const char *name, float w, float h, const guide::Data &data, What what, float size = 1.0f,
+          const char *key = "F6")
 {
     preview::W = w;
     preview::H = h;
-    guide::g_size = size;
     preview::begin();
-    // 0.2.0: the strip and the reminder in their HUD editor boxes, at their defaults (the core's answer when it has no
-    // placement), scaled by the size the shot asks for
+    // in their HUD editor boxes, at their defaults (the core's answer when it has no placement), scaled by the size asked for
+    const guide::hs::Slot &slot = what == What::strip ? guide::kStripSlot : what == What::hint || what == What::learn ? guide::kHintSlot : guide::kPanelSlot;
     SwoftyHudSlotState none{};
     none.size = sizeof none;
     if (size != 1.0f) {
-        none.found = 1;
-        none.enabled = 1;
+        none.found = none.enabled = 1;
         none.opacity = 1;
         none.scale = size;
-        float ux = 0, uy = 0;
-        guide::hs::default_offset(compact ? guide::kStripSlot : guide::kHintSlot, ux, uy);
-        none.x = ux;
-        none.y = uy;
+        guide::hs::default_offset(slot, none.x, none.y);
     }
-    if (compact)
-        guide::draw_compact(nullptr, data, guide::hs::place(guide::kStripSlot, none, w, h));
-    else if (hint)
-        guide::draw_hint(nullptr, data, t, guide::hs::place(guide::kHintSlot, none, w, h));
+    const guide::hs::Placement at = guide::hs::place(slot, none, w, h);
+    if (what == What::strip)
+        guide::draw_strip(nullptr, data, at);
+    else if (what == What::hint)
+        guide::draw_hint(nullptr, data, 3, at, key);
+    else if (what == What::learn)
+        guide::draw_hint(nullptr, data, 1, at, "", "WHEEL BUTTON", "Hold the one you want for a second");
     else
-        guide::draw(nullptr, data, t);
+        guide::draw_view(nullptr, data, at,
+                         what == What::battle   ? guide::View::battle
+                         : what == What::season ? guide::View::season
+                         : what == What::rain   ? guide::View::rain
+                                                : guide::View::form,
+                         key);
     preview::save(dir / name);
     std::printf("  %s (%.0fx%.0f, %zu rows)\n", name, w, h, data.rows.size());
 }
@@ -554,50 +580,33 @@ int main(int argc, char **argv)
     std::filesystem::path dir = argv[1];
     std::filesystem::create_directories(dir);
     std::printf("form_guide_preview: writing to %s\n", dir.string().c_str());
-    shot(dir, "guide_career.svg", 1920, 1080, career(9, momentum::Level::normal, 11, true));
-    shot(dir, "guide_career_strong.svg", 1920, 1080, career(16, momentum::Level::strong, 5, true));
-    shot(dir, "guide_career_first.svg", 1920, 1080, career(0, momentum::Level::normal, 3, true));
-    shot(dir, "guide_grand_prix.svg", 1920, 1080, career(0, momentum::Level::normal, 21, false));
-    shot(dir, "guide_career_1440p.svg", 2560, 1440, career(6, momentum::Level::light, 8, true));
-    shot(dir, "guide_career_720p.svg", 1280, 720, career(12, momentum::Level::normal, 13, true));
-    shot(dir, "guide_career_large.svg", 1920, 1080, career(9, momentum::Level::normal, 11, true), 10, false, 1.16f);
-    shot(dir, "guide_opening.svg", 1920, 1080, career(9, momentum::Level::normal, 11, true), 0.3f);
-    shot(dir, "hint_career.svg", 1920, 1080, career(9, momentum::Level::normal, 11, true), 3, true);
-    shot(dir, "hint_grand_prix.svg", 1920, 1080, career(0, momentum::Level::normal, 21, false), 3, true);
-    // 0.1.0 fixes: short screens, an ultrawide one, 26 cars, the compact view, reduced motion, a level changed mid
-    // weekend, and the history's codes
-    shot(dir, "guide_720p_large.svg", 1280, 720, career(9, momentum::Level::normal, 11, true), 10, false, 1.16f);
-    shot(dir, "guide_1080p_small.svg", 1920, 1080, career(9, momentum::Level::normal, 11, true), 10, false, 0.86f);
-    shot(dir, "guide_ultrawide.svg", 3440, 1440, career(9, momentum::Level::normal, 11, true));
-    shot(dir, "guide_26_cars.svg", 1920, 1080, career(9, momentum::Level::normal, 17, true, 26));
-    shot(dir, "guide_26_cars_720p.svg", 1280, 720, career(9, momentum::Level::normal, 17, true, 26), 10, false, 1.16f);
-    {
-        guide::Data d = career(9, momentum::Level::normal, 11, true);
-        d.level = "strong"; // the setting changed this weekend
-        shot(dir, "guide_level_changed.svg", 1920, 1080, d);
-    }
-    shot(dir, "compact_race.svg", 1920, 1080, with_compact(career(9, momentum::Level::normal, 11, true)), 10, false, 1.0f, true);
-    shot(dir, "compact_720p.svg", 1280, 720, with_compact(career(9, momentum::Level::normal, 11, true)), 10, false, 1.0f, true);
-    shot(dir, "compact_practice.svg", 1920, 1080, with_compact(career(9, momentum::Level::normal, 11, true), false), 10,
-         false, 1.0f, true);
-    guide::g_reduced = true;
-    shot(dir, "guide_reduced_motion_opening.svg", 1920, 1080, career(9, momentum::Level::normal, 11, true), 0.05f);
-    guide::g_reduced = false;
-    // the visual pass (15 Nov): the compact strip at 720p with long names and a moment of each kind, 26 cars at 720p
-    // at the normal size (paged), and a career's first race at 720p
-    {
-        guide::Data d = with_compact(career(9, momentum::Level::normal, 11, true));
-        const char *longer[] = {"ALVAREZ-MONTERO", "BRANDENBURGER", "CHAKRABORTY"};
-        guide::Moment moments[] = {guide::Moment::hot, guide::Moment::mistake, guide::Moment::none};
-        for (size_t i = 0; i < d.compact.size() && i < 3; i++) {
-            d.compact[i].label = longer[i];
-            d.compact[i].moment = moments[i];
-        }
-        shot(dir, "compact_720p_long_names.svg", 1280, 720, d, 10, false, 1.0f, true);
-        shot(dir, "compact_1080p_long_names.svg", 1920, 1080, d, 10, false, 1.0f, true);
-        shot(dir, "compact_ultrawide.svg", 3440, 1440, d, 10, false, 1.0f, true);
-    }
-    shot(dir, "guide_26_cars_720p_normal.svg", 1280, 720, career(9, momentum::Level::normal, 17, true, 26));
-    shot(dir, "guide_career_first_720p.svg", 1280, 720, career(0, momentum::Level::normal, 3, true));
+    ui::g_fonts = true;
+    using momentum::Level;
+    const guide::Data dry = around(career(9, Level::normal, 11, true)), wet = around(career(9, Level::normal, 11, true, 22, 0.62f));
+    shot(dir, "duelo.svg", 1920, 1080, dry, What::battle);
+    shot(dir, "duelo_lluvia.svg", 1920, 1080, wet, What::battle);
+    shot(dir, "duelo_nombres_largos.svg", 1920, 1080, around(career(9, Level::normal, 11, true, 22, 0.62f), true, true), What::battle, 1, "WHEEL 12");
+    shot(dir, "torre_forma.svg", 1920, 1080, dry, What::form);
+    shot(dir, "torre_forma_lluvia.svg", 1920, 1080, wet, What::form);
+    shot(dir, "torre_temporada.svg", 1920, 1080, wet, What::season);
+    shot(dir, "torre_lluvia.svg", 1920, 1080, wet, What::rain);
+    shot(dir, "torre_primera_carrera.svg", 1920, 1080, around(career(0, Level::normal, 3, true)), What::season);
+    shot(dir, "torre_gran_premio.svg", 1920, 1080, career(0, Level::normal, 21, false), What::form);
+    shot(dir, "torre_26_coches.svg", 1920, 1080, around(career(9, Level::normal, 17, true, 26, 0.62f)), What::form);
+    shot(dir, "torre_26_temporada.svg", 1920, 1080, around(career(9, Level::normal, 17, true, 26, 0.62f)), What::season);
+    shot(dir, "torre_720p.svg", 1280, 720, wet, What::form);
+    shot(dir, "duelo_720p.svg", 1280, 720, wet, What::battle);
+    shot(dir, "torre_1440p.svg", 2560, 1440, wet, What::form);
+    shot(dir, "torre_ultrapanoramica.svg", 3440, 1440, wet, What::form);
+    shot(dir, "torre_grande.svg", 1920, 1080, wet, What::form, 1.2f);
+    shot(dir, "tira_carrera.svg", 1920, 1080, wet, What::strip);
+    shot(dir, "tira_practicas.svg", 1920, 1080, around(career(10, Level::normal, 11, true), false), What::strip);
+    shot(dir, "tira_nombres_largos.svg", 1920, 1080, around(career(10, Level::normal, 11, true), false, true), What::strip);
+    shot(dir, "tira_720p.svg", 1280, 720, wet, What::strip);
+    shot(dir, "recordatorio.svg", 1920, 1080, dry, What::hint);
+    shot(dir, "recordatorio_lluvia.svg", 1920, 1080, wet, What::hint);
+    shot(dir, "volante.svg", 1920, 1080, dry, What::learn);
+    ui::g_fonts = false; // without the addon's letters
+    shot(dir, "torre_sin_letra.svg", 1920, 1080, wet, What::form);
     return 0;
 }

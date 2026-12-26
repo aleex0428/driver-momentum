@@ -24,7 +24,7 @@ constexpr const char *kOffset = "ai.offset_variation.max_offset";      // how fa
 constexpr const char *kAttack = "ai.overtake.attacker_close_enough_car_lengths"; // how close before it attacks
 
 // The pace levers' size: a lap this many seconds long is the reference, and each lever carries half of the change
-// (the grip only works in the dry, so in the wet a form shows at about half its size). A lever's change per relative
+// (0.3.0: in the wet, where the grip does nothing, the power carries it all). A lever's change per relative
 // change of the lap: grip and power both turn about 3 % into 1 % of a lap. To be calibrated in the game with
 // post_game.py (the average lap of each AI car against its form).
 constexpr float kReferenceLap = 90.0f;
@@ -37,10 +37,11 @@ constexpr float kPaceMin = 0.85f, kPaceMax = 1.15f;
 inline float shift_of(const Driver &driver)
 {
     float shift = 0;
-    if (driver.form < 0) {
-        shift = -driver.form * g_strength.seconds * 0.6f;
+    const float form = form_now(driver);
+    if (form < 0) {
+        shift = -form * g_strength.seconds * 0.6f;
     } else {
-        shift = -driver.form * g_strength.seconds;
+        shift = -form * g_strength.seconds;
     }
     if (driver.patch == Patch::bad) {
         shift += 1.0f * g_strength.patch;
@@ -54,8 +55,8 @@ inline float shift_of(const Driver &driver)
 inline float quality_of(const Driver &driver)
 {
     float quality = 1.0f;
-    if (driver.form < 0) {
-        quality = 1.0f + driver.form * g_strength.depth;
+    if (const float form = form_now(driver); form < 0) {
+        quality = 1.0f + form * g_strength.depth;
     }
     if (driver.patch == Patch::bad) {
         quality = quality * 0.6f;
@@ -70,7 +71,9 @@ inline Levers levers_of(const Driver &driver)
     // the pace: a shift of s seconds a lap is -s / kReferenceLap of the lap, split between grip and power
     float rel = -shift_of(driver) / kReferenceLap;
     l.grip = 1.0f + 0.5f * kGripPerLap * rel;
-    l.power = 1.0f + 0.5f * kPowerPerLap * rel;
+    // 0.3.0: the grip lever stops working in the wet, so its half of the change moves to the power with the water
+    const float wet = g_rain == rain::Level::off ? 0.0f : g_water.wet();
+    l.power = 1.0f + (0.5f + 0.5f * wet) * kPowerPerLap * rel;
     // a lower driving quality: a wider, less tidy line, a little less grip in the corners, and less eager to attack
     float quality = std::clamp(quality_of(driver), 0.2f, 1.0f);
     l.offset = 1.0f / quality;
@@ -79,7 +82,7 @@ inline Levers levers_of(const Driver &driver)
     // A moment: for a few seconds the driver drives far below their level.
     if (driver.patch == Patch::moment) {
         l.grip *= 0.93f;
-        l.power *= 0.97f;
+        l.power *= 0.97f - 0.03f * wet;
         l.offset *= 2.0f;
     }
     l.grip = std::clamp(l.grip, kPaceMin, kPaceMax);
@@ -128,10 +131,11 @@ inline void layer_levers(Driver &driver, const Levers &l)
     add(kAttack, l.attack);
 }
 
-// Keeps an AI driver's levers at what their form says; the layers are made again only when a value moves.
-inline void write_driver(Driver &driver)
+// Keeps an AI driver's levers at what their form says; the layers are made again only when a value moves. `turn`: 0.3.0: a
+// shower moves every car's levers at once, so each one waits for its turn; a moment or the first time never wait.
+inline void write_driver(Driver &driver, bool turn = true)
 {
-    if (driver.human || g_leave_ai)
+    if (driver.human || g_leave_ai || (driver.levers_on && !turn))
         return; // never yours; and never with Driver Form on too
     Levers want = levers_of(driver);
     if (driver.levers_on && same_levers(want, driver.applied))

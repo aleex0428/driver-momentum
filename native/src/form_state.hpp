@@ -7,6 +7,7 @@
 #include <swofty/systems/cars.hpp>
 
 #include "momentum.hpp"
+#include "rain.hpp"
 
 #include <array>
 #include <chrono>
@@ -66,7 +67,8 @@ struct Driver {
     std::string team;       // tells teammates apart for the streak; empty when unknown
     momentum::Ratings ratings; // experience and awareness from the game database; unknown below 0
     float regularity = 1;      // how far this driver's form swings: momentum::regularity(ratings)
-    float form = 0;        // -1 bad .. +1 good
+    float form = 0;        // -1 bad .. +1 good, this weekend's: what the book keeps
+    float hand = 0;        // 0.3.0: in the wet, -1 lost .. +1 a master (rain.hpp)
     std::vector<Layer> layers;       // the defending layer, for the whole session
     std::vector<Layer> lever_layers; // 0.2.0: the pace and driving levers, made again when the form's effect moves
     Levers applied;                  // what lever_layers hold
@@ -84,6 +86,12 @@ struct Driver {
 };
 
 inline std::vector<Driver> g_drivers;
+// 0.3.0: the rain: the track's water and how much it counts
+inline rain::Water g_water;
+inline rain::Level g_rain = rain::Level::normal;
+
+// the driver's form as the track is now: the weekend's in the dry
+inline float form_now(const Driver &driver) { return rain::form_in(driver.form, driver.hand, g_water.wet(), g_rain); }
 inline uint32_t g_live_generation = 0; // 0.2.0: the live session the grid was built in (a new one builds it again)
 inline Clock::time_point g_last_system_check;
 inline Clock::time_point g_last_control_check;

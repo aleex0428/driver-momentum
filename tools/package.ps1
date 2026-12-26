@@ -6,6 +6,15 @@ $root = Split-Path -Parent $PSScriptRoot
 $manifest = Get-Content (Join-Path $root 'swofty.json') -Raw | ConvertFrom-Json
 $files = @('swofty.json', 'README.md', 'LICENSE', 'CHANGELOG.md', 'icons/driver-momentum.png',
            'native/driver_momentum.dll')
+# what the manifest's operations name: the HUD slots, the letters and the SDK's licence
+$files += $manifest.operations.hud
+foreach ($n in $manifest.operations.native) {
+    foreach ($f in $n.files) {
+        if ($f.EndsWith('/')) {
+            $files += Get-ChildItem (Join-Path $root $f) -Recurse -File | ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\', '/') }
+        } else { $files += $f }
+    }
+}
 foreach ($f in $files) {
     if (-not (Test-Path (Join-Path $root $f))) { throw "missing $f" }
 }

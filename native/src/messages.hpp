@@ -98,11 +98,11 @@ inline void board()
         }
     }
     std::sort(order.begin(), order.end(),
-              [](const Driver *left, const Driver *right) { return left->form > right->form; });
+              [](const Driver *left, const Driver *right) { return form_now(*left) > form_now(*right); });
     std::string in_form;
     std::string out_of_form;
     for (size_t i = 0; i < order.size() && i < 3; i++) {
-        if (order[i]->form >= 0.3f) {
+        if (form_now(*order[i]) >= 0.3f) {
             if (!in_form.empty()) {
                 in_form += "  ";
             }
@@ -111,7 +111,7 @@ inline void board()
     }
     for (size_t i = 0; i < order.size() && i < 3; i++) {
         const Driver *driver = order[order.size() - 1 - i];
-        if (driver->form <= -0.3f) {
+        if (form_now(*driver) <= -0.3f) {
             if (!out_of_form.empty()) {
                 out_of_form += "  ";
             }

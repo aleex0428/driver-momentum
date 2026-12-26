@@ -82,6 +82,7 @@ inline std::mutex g_lock;
 inline std::atomic<int> g_state{0};                          // 0 not started, 1 being read, 2 ready
 inline std::unordered_map<uint32_t, momentum::Ratings> g_by_stat;     // filled by the background read
 inline std::unordered_map<std::string, momentum::Ratings> g_by_label; // the same by entrants.drivers row
+inline std::unordered_map<uint32_t, std::string> g_labels;            // 0.3.0: stat id -> entrants.drivers row
 
 // A statistics holder's experience and awareness at the start of their curves: the 2026 set, else the default one,
 // else the first. Background thread only.
@@ -151,6 +152,7 @@ inline void start()
             std::lock_guard lock(g_lock);
             g_by_stat = std::move(by_stat);
             g_by_label = std::move(by_label);
+            g_labels = labels;
         }
         g_state = 2;
         double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
@@ -176,6 +178,16 @@ inline momentum::Ratings of(uint16_t stat, const std::string &label_hint = {})
     if (auto found = g_by_label.find(label_hint); !label_hint.empty() && found != g_by_label.end())
         return found->second;
     return {};
+}
+
+// 0.3.0: a driver's entrants.drivers row ("max_verstappen"); "" until the background read is done, or without a row
+inline std::string label_of(uint16_t stat)
+{
+    if (g_state.load() != 2)
+        return {};
+    std::lock_guard lock(g_lock);
+    auto found = g_labels.find(stat);
+    return found != g_labels.end() ? found->second : std::string();
 }
 
 } // namespace driver_form::ratings

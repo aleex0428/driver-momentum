@@ -13,6 +13,7 @@
 
 #include <swofty/db.hpp>
 #include <swofty/events.hpp>
+#include <swofty/hub.hpp>
 #include <swofty/hud.hpp>
 #include <swofty/overlay.hpp>
 #include <swofty/registry.hpp>
@@ -36,6 +37,7 @@
 #include "momentum.hpp"
 #include "ownership.hpp"
 #include "patches.hpp"
+#include "playback.hpp"
 #include "results.hpp"
 
 #include <algorithm>
@@ -43,6 +45,8 @@
 #include <chrono>
 #include <cstdlib>
 #include <iterator>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -73,7 +77,26 @@ void settle_race(const char *when)
     log("[driver-momentum] the race's session ended (%s, reason %d)", when, reason);
     count_race(reason);
 }
+
+Playback g_playback;      // 0.3.0: the highlights or a saved replay is on, not a session to drive
+bool g_in_session = false;
+float g_wet_said = -1;    // the water last logged
+
 Clock::time_point g_armed_at; // when the session was armed (the wait for the ratings counts from here)
+
+// where a driver runs in the race; 0 unknown, or out of it (retired, disqualified: the game keeps them a position)
+int position_of(const Driver &driver)
+{
+    auto car = live::car(driver.car);
+    return car && live::has(*car, SWOFTY_LIVE_HAVE_CLASS) && car->result_status < 4 ? car->position : 0;
+}
+
+// seconds to the car ahead on the road; 0 unknown
+float gap_ahead(const Driver &driver)
+{
+    auto car = live::car(driver.car);
+    return car && live::has(*car, SWOFTY_LIVE_HAVE_GAP_AHEAD) && car->gap_ahead_ms > 0 ? float(car->gap_ahead_ms) / 1000 : 0.0f;
+}
 
 // The Form Guide's rows from the grid and the book: best form first, your car last.
 void publish_guide()
@@ -81,26 +104,21 @@ void publish_guide()
     g_guide_dirty = false;
     guide::Data data;
     data.career = !g_career.empty();
-    data.level = momentum::name_of(g_level);
-    data.level_roll = g_book.level;
-    data.races = g_book.races;
-    data.session = g_race_session ? "RACE" : g_session_kind == 1 ? "QUALIFYING" : g_session_kind == 0 ? "PRACTICE" : "";
-    if (g_weekend_hint.rfind("round:", 0) == 0) {
-        size_t colon = g_weekend_hint.rfind(':');
-        data.round = std::atoi(g_weekend_hint.c_str() + colon + 1);
-    }
+    data.race = g_race_session;
+    data.rain = g_rain != rain::Level::off && g_water.known();
+    data.water = g_water.water();
     auto make_row = [&](const Driver &driver) {
         guide::Row row;
         row.label = driver.label;
         row.human = driver.human;
-        row.form = driver.human ? 0.0f : driver.form;
-        // 0.1.0 fix: the AI's target lap time against the game's, as the AI gets it (the same function, the moment's
-        // shift included)
-        row.pace = driver.human ? 0.0f : shift_of(driver);
+        row.form = driver.human ? 0.0f : form_now(driver);
+        row.hand = driver.human ? 0.0f : driver.hand;
         row.moment = driver.patch == Patch::hot       ? guide::Moment::hot
                      : driver.patch == Patch::bad     ? guide::Moment::bad
                      : driver.patch == Patch::moment  ? guide::Moment::mistake
                                                       : guide::Moment::none;
+        if (auto detail = live::car_detail(driver.car); detail && live::has(*detail, SWOFTY_LIVE_HAVE_IDENTITY))
+            row.team = detail->team_colour;
         const momentum::Record *record = nullptr;
         if (data.career && driver.verified) {
             auto found = g_book.records.find(driver.stat_id);
@@ -124,67 +142,139 @@ void publish_guide()
         }
         return a.form > b.form;
     });
-    // 0.1.0: the compact view's three: in a race the cars just ahead and behind yours and your teammate; otherwise
-    // the most and the least in form and your teammate
-    const Driver *you = nullptr;
+    const Driver *you = nullptr, *mate = nullptr;
     for (const Driver &driver : g_drivers)
         if (driver.human) {
             you = &driver;
             break;
         }
-    auto add = [&](const Driver *driver, const char *role) {
-        if (!driver || data.compact.size() >= 3)
-            return;
-        guide::Row row = make_row(*driver);
-        row.role = role;
-        data.compact.push_back(std::move(row));
-    };
-    const Driver *mate = nullptr;
     if (you && !you->team.empty())
         for (const Driver &driver : g_drivers)
             if (&driver != you && driver.team == you->team)
                 mate = &driver;
-    auto position_of = [](const Driver &driver) {
-        auto car = live::car(driver.car);
-        return car && live::has(*car, SWOFTY_LIVE_HAVE_CLASS) ? car->position : 0;
-    };
-    int mine = you && g_race_session ? position_of(*you) : 0;
-    if (mine > 0) {
-        const Driver *ahead = nullptr, *behind = nullptr;
-        for (const Driver &driver : g_drivers) {
-            int at = position_of(driver);
-            if (at == mine - 1)
-                ahead = &driver;
-            if (at == mine + 1)
-                behind = &driver;
+    // 0.3.0: the race around you: up to two cars ahead and two behind, each with the gap to you along the road (the gaps
+    // between the cars in between, added up; none when one of them isn't known)
+    std::map<int, const Driver *> at;
+    if (g_race_session)
+        for (const Driver &driver : g_drivers)
+            if (const int position = position_of(driver); position > 0)
+                at[position] = &driver;
+    const int mine = you && g_race_session ? position_of(*you) : 0;
+    auto rival = [&](int position) {
+        guide::Row row = make_row(*at[position]);
+        row.position = position;
+        float sum = 0;
+        for (int from = std::min(mine, position) + 1; from <= std::max(mine, position); ++from) {
+            const float gap = at.count(from) ? gap_ahead(*at[from]) : 0.0f;
+            if (gap <= 0)
+                return row;
+            sum += gap;
         }
-        add(ahead, "AHEAD");
-        add(behind, "BEHIND");
-        if (mate != ahead && mate != behind)
-            add(mate, "TEAMMATE");
+        row.gap = position < mine ? sum : -sum;
+        return row;
+    };
+    if (mine > 0) {
+        for (int position = mine - 2; position <= mine + 2; ++position)
+            if (position == mine) {
+                data.battle.push_back(make_row(*you));
+                data.battle.back().position = mine;
+            } else if (at.count(position)) {
+                data.battle.push_back(rival(position));
+            }
+        // the strip: the cars just ahead and behind yours, and your teammate
+        for (int position : {mine - 1, mine + 1})
+            if (at.count(position))
+                data.compact.push_back(rival(position));
+        if (mate && data.compact.size() < 3) {
+            const int position = position_of(*mate);
+            if (position != mine - 1 && position != mine + 1) {
+                data.compact.push_back(make_row(*mate));
+                data.compact.back().role = "MATE";
+            }
+        }
     } else {
+        // outside a race: the most and the least in form, and your teammate
         const Driver *hot = nullptr, *cold = nullptr;
         for (const Driver &driver : g_drivers) {
             if (driver.human || !driver.verified)
                 continue;
-            if (driver.form > 0.05f && (!hot || driver.form > hot->form))
+            const float form = form_now(driver);
+            if (form > 0.05f && (!hot || form > form_now(*hot)))
                 hot = &driver;
-            if (driver.form < -0.05f && (!cold || driver.form < cold->form))
+            if (form < -0.05f && (!cold || form < form_now(*cold)))
                 cold = &driver;
         }
-        add(hot, "IN FORM");
-        add(cold, "OUT OF FORM");
+        auto add = [&](const Driver *driver, const char *role) {
+            if (!driver)
+                return;
+            data.compact.push_back(make_row(*driver));
+            data.compact.back().role = role;
+        };
+        add(hot, "HOT");
+        add(cold, "COLD");
         if (mate != hot && mate != cold)
-            add(mate, "TEAMMATE");
+            add(mate, "MATE");
     }
-    // the reminder of the key: once a weekend in this game run
-    // 0.1.0 fix: the reminder belongs to a career and its weekend (two careers at the same round each get theirs)
+    // the reminder of the key: once a weekend in this game run, for each career
     std::string reminder = g_career + "|" + g_book.weekend;
     bool hint = !g_drivers.empty() && reminder != g_hint_weekend;
     if (hint) {
         g_hint_weekend = reminder;
     }
     guide::set(std::move(data), hint);
+}
+
+// 0.3.0: the overlay's key and the wheel's button, from the settings. Twice a second: they can change in the pause menu.
+constexpr const char *kWheelFile = "wheel.txt";
+int g_wheel_button = -2; // -2 not read yet, -1 none
+std::string g_key_said;
+// The old setting's keys already moved to the new one, a line each: the options belong to a profile and this file to all of
+// them, so a profile with another old key still gets it moved.
+constexpr const char *kMovedFile = "key-moved.txt";
+std::optional<std::string> g_keys_moved; // not read yet
+bool g_key_asked = false;
+Clock::time_point g_last_key_read;
+
+void read_key()
+{
+    if (g_wheel_button == -2 && storage::available()) {
+        std::string text;
+        g_wheel_button = storage::read(kWheelFile, text) == storage::Result::ok && !text.empty() ? std::atoi(text.c_str()) : -1;
+        if (g_wheel_button < 0 || g_wheel_button > 31)
+            g_wheel_button = -1;
+    }
+    if (const int got = guide::g_learnt.exchange(-1); got >= 0) {
+        g_wheel_button = got;
+        log("[driver-momentum] wheel button %d learnt: %s", got + 1, storage::name(storage::write(kWheelFile, std::to_string(got))));
+    }
+    const std::string token = option<std::string>("panel_key"), old = option<std::string>("guide_key");
+    const int wheel = option<bool>("guide_wheel") ? std::max(g_wheel_button, -1) : -1;
+    if (!g_keys_moved && storage::available()) {
+        g_keys_moved.emplace();
+        if (storage::read(kMovedFile, *g_keys_moved) != storage::Result::ok)
+            g_keys_moved->clear();
+    }
+    const std::string line = old + "\n";
+    bool moved = g_keys_moved && ("\n" + *g_keys_moved).find("\n" + line) != std::string::npos;
+    // the player's old key goes into the new setting, so its page says the key in use and F6 can be picked again
+    if (g_keys_moved && !moved && !old.empty() && old != "f6") {
+        if (token != guide::kDefaultKey && !token.empty()) {
+            moved = true;
+            *g_keys_moved += line;
+            storage::write(kMovedFile, *g_keys_moved);
+        } else if (!g_key_asked) {
+            g_key_asked = true;
+            const hub::Result r = hub::set_option("alexs.driver-momentum", "panel_key", guide::old_key(old));
+            log("[driver-momentum] the key picked before 0.3.0 (%s) goes to the new setting: %s", old.c_str(), r == hub::Result::ok ? "ok" : "not now, it stays in use");
+        }
+    }
+    const std::string now = token + "|" + old + "|" + std::to_string(wheel) + "|" + std::to_string(moved);
+    if (now == g_key_said)
+        return;
+    g_key_said = now;
+    const guide::Binding key = guide::key_of(token, old, moved);
+    guide::set_key(key, wheel);
+    log("[driver-momentum] Form Guide key: %s", guide::key_name(key, wheel).empty() ? "none" : guide::key_name(key, wheel).c_str());
 }
 
 // A Driver Career or My Team session (the same test Silly Season makes).
@@ -275,8 +365,8 @@ void arm()
     }
     g_patches_on = option<bool>("bad_patches");
     g_level = momentum::level_of(option<std::string>("momentum"));
-    guide::set_key(option<std::string>("guide_key"));
-    guide::set_size(option<std::string>("guide_size"));
+    g_rain = rain::level_of(option<std::string>("rain"));
+    read_key();
     guide::g_hint_on = option<bool>("guide_hint");
     guide::g_compact_on = option<bool>("guide_compact");
     guide::g_reduced = option<std::string>("guide_motion") == "reduced";
@@ -379,7 +469,7 @@ void update_ownership(Driver &driver, bool human)
     }
     start_layers(driver);
     log("[driver-momentum] car %u %s: form %+.2f, %+.2f s, quality %.2f", driver.car, driver.label.c_str(),
-        double(driver.form), double(shift_of(driver)), double(quality_of(driver)));
+        double(form_now(driver)), double(shift_of(driver)), double(quality_of(driver)));
 }
 
 // Holds the race clock while the game is paused: no patches start or end, and on resume every timer moves on by
@@ -404,11 +494,65 @@ bool check_pause(Clock::time_point now)
     return paused;
 }
 
+// Each frame of a session: is it the highlights? (playback.hpp). Nothing is known on a launcher that can't tell what is on
+// the screen: every session is then one to drive, as before.
+void watch_playback(double dt)
+{
+    const auto session = live::session();
+    const auto shown = session ? live::hud_visible(*session) : std::nullopt;
+    if (!g_in_session || !shown)
+        return;
+    const bool was_on = g_playback.on(), had_driven = g_playback.drove();
+    g_playback.step(dt, *shown, (live::hud_hidden_by(*session) & SWOFTY_LIVE_HUD_REPLAY) != 0);
+    if (g_playback.on() && !was_on) {
+        log("[driver-momentum] the highlights or a replay: every car is left alone");
+        stop();
+        g_race_session = false;
+    }
+    if (g_playback.drove() && !had_driven)
+        settle_held();
+    if (was_on && !g_playback.on()) {
+        // a saved session picked up again: it came up as a replay and somebody drives it, with its race.start long gone
+        log("[driver-momentum] the replay goes on as a session to drive");
+        arm();
+        if (session_kind() == 2 || g_session_kind == 2) {
+            g_race_session = g_race_running = true;
+            g_race_started = Clock::now();
+        }
+    }
+}
+
+// 0.3.0: twice a second: the track's water, from the launcher
+void watch_rain(double dt)
+{
+    std::optional<float> reading;
+    if (auto w = live::weather(); w && (w->have & SWOFTY_LIVE_WEATHER_HAVE_TRACK_WETNESS))
+        reading = w->track_wetness;
+    const auto shown = [] { return std::lround(g_water.water() * 100); }; // the screen's figure
+    const long before = shown();
+    const bool known = g_water.known();
+    g_water.step(dt, reading);
+    if (shown() != before || g_water.known() != known)
+        g_guide_dirty = true;
+    if (g_water.known() && std::fabs(g_water.water() - g_wet_said) >= 0.2f) {
+        g_wet_said = g_water.water();
+        log("[driver-momentum] track %.0f %% wet (reading %.2f): the rain counts %.0f %%", double(g_water.water() * 100),
+            double(reading.value_or(-1)), double(g_water.wet() * 100));
+    }
+}
+
 // Runs twice a second: builds the grid when the session is ready, then keeps every driver's form written.
-void frame(double, void *)
+void frame(double dt, void *)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     auto now = Clock::now();
+    watch_playback(dt);
+    if (guide::g_seen.take())
+        log("[driver-momentum] drawn: Form Guide");
+    if (now - g_last_key_read >= std::chrono::milliseconds(500)) {
+        g_last_key_read = now;
+        read_key(); // also in the menus: the wheel's button can be learnt there
+    }
     if (g_count_due && (g_end_reason.load() >= 0 || now - g_count_since > std::chrono::seconds(1)))
         settle_race("frame");
     if (!g_armed) {
@@ -417,12 +561,21 @@ void frame(double, void *)
     if (now - g_last_tick < std::chrono::milliseconds(500)) {
         return;
     }
+    const double since = std::chrono::duration<double>(now - g_last_tick).count();
     g_last_tick = now;
     // 0.2.0: the strip and the reminder follow the game's race HUD (empty when the core can't tell: shown)
     if (auto session = live::session())
         guide::g_hud_hidden = live::hud_visible(*session) == false;
     if (check_pause(now)) {
         return;
+    }
+    watch_rain(since);
+    if (g_held.due) {
+        // a race waits: no grid (nor a new weekend in the book) until somebody drives. A launcher that says nothing of the
+        // screen for ten seconds won't tell: then this is a session to drive
+        if (g_playback.known() ? !g_playback.drove() : now - g_armed_at < std::chrono::seconds(10))
+            return;
+        settle_held();
     }
     if (g_drivers.empty()) {
         // The first session of a game run waits a little for the drivers' ratings (read in the background), so its
@@ -465,7 +618,16 @@ void frame(double, void *)
             return;
         }
     }
+    if (g_hands_blind && !ratings::reading()) {
+        give_hands();
+        g_guide_dirty = true;
+    }
+    constexpr size_t kTurn = 6; // cars whose levers may follow the rain in one tick
+    static size_t turn = 0;
+    const size_t first = turn < g_drivers.size() ? turn : 0;
+    turn = first + kTurn;
     for (Driver &driver : g_drivers) {
+        const size_t index = size_t(&driver - g_drivers.data());
         bool human = !ours(driver);
         if (human != driver.human) {
             update_ownership(driver, human);
@@ -473,15 +635,15 @@ void frame(double, void *)
         if (!human) {
             Patch before = driver.patch;
             tick_patch(driver, now);
-            write_driver(driver);
+            write_driver(driver, driver.patch != before || (index >= first && index < first + kTurn));
             if (driver.patch != before) {
                 g_guide_dirty = true; // the Form Guide shows the moment while it lasts
             }
         }
     }
     watch_results();
-    // in a race the compact view's cars ahead and behind change all the time: its rows are read every tick
-    if (g_race_session && guide::g_compact_on.load())
+    // in a race the cars around yours change all the time: the rows are read every tick
+    if (g_race_session)
         g_guide_dirty = true;
     if (g_guide_dirty) {
         publish_guide();
@@ -516,6 +678,10 @@ SWOFTY_ON_LOAD
     log("[driver-momentum] ready: version %s, based on Driver Form by msyeett", DM_VERSION);
     swofty::events::on_frame(frame);
     if (overlay::available()) {
+        const overlay::Result a = overlay::load_font(ui::kFont, "data/fonts/SairaSemiCondensed-SemiBold.ttf");
+        const overlay::Result b = overlay::load_font(ui::kFontBold, "data/fonts/SairaSemiCondensed-Bold.ttf");
+        ui::g_fonts = a == overlay::Result::ok && b == overlay::Result::ok;
+        log("[driver-momentum] letters: %s, %s", overlay::name(a), overlay::name(b));
         log("[driver-momentum] Form Guide: %s", overlay::name(overlay::on_paint(paint)));
     } else {
         log("[driver-momentum] Form Guide: no overlay on this core");
@@ -531,7 +697,13 @@ SWOFTY_REGISTER
     events::on("session.start").after([](std::span<const std::byte>, const events::Context &context) {
         std::lock_guard<std::mutex> lock(g_mutex);
         settle_race("next session");
+        g_end_reason = -1; // 0.3.0: a practice's own end never stands for the race's
         ++g_session_serial;
+        g_in_session = true;
+        g_playback.reset();
+        g_water.reset();
+        g_wet_said = -1;
+        guide::g_seen.reset();
         // Your car is learned again each session: the game hands it over right after this, before the grid is built.
         g_player_cars.clear();
         g_control_blind = false;
@@ -569,6 +741,7 @@ SWOFTY_REGISTER
         g_time_trial = (view && view->type == events::SessionType::time_trial) || mode == events::Mode::time_trial;
         g_session_laps = view ? view->laps : 0;
         g_session_type = view ? int(view->type) : -1;
+        g_track = view ? std::string(view->track.id()) : std::string();
         // Driver Momentum: the career's book, or the Grand Prix's weekend
         bool career = !g_time_trial && in_career(context);
         // 0.1.0 fix: only a career and a Grand Prix get forms. A mode the core can't name counts as a Grand Prix only
@@ -576,10 +749,15 @@ SWOFTY_REGISTER
         g_other_mode = !career && !g_time_trial && mode != events::Mode::grand_prix && mode != events::Mode::unknown;
         if (career) {
             std::string id = career_id(context);
+            const std::string old = g_career;
             follow_career(id);
+            held_follows(old, g_career);
+            if (g_held.due && id != g_career)
+                count_held("another career");
             load_book(id);
             g_weekend_hint = career_weekend(context);
         } else {
+            count_held("out of the career");
             load_book("");
             g_weekend_hint.clear();
         }
@@ -592,10 +770,19 @@ SWOFTY_REGISTER
         g_race_session = false;
         forget_results();
     });
+    // 0.3.0: "Set wheel button" on the settings page
+    events::subscribe(SWOFTY_EVENT_ADDON_ACTION, [](const SwoftyEvent *e, void *) {
+        const auto *action = e ? static_cast<const SwoftyAddonAction *>(e->data) : nullptr;
+        if (action && action->action_id && std::string_view(action->action_id) == "set_wheel") {
+            log("[driver-momentum] wheel button: waiting for it");
+            guide::g_learn_asked = true;
+        }
+    });
     // 0.1.0 fix: a career unloaded takes its book with it (the service answers nothing for a career that isn't there)
     events::subscribe(SWOFTY_EVENT_CAREER_UNLOADED, [](const SwoftyEvent *, void *) {
         std::lock_guard<std::mutex> lock(g_mutex);
         settle_race("career unloaded");
+        count_held("career unloaded"); // nobody has driven since
         if (!g_career.empty()) {
             log("[driver-momentum] career unloaded: its book is put away");
             g_book = momentum::Book{};
@@ -608,10 +795,16 @@ SWOFTY_REGISTER
         g_end_reason = int(e->a);
         std::lock_guard<std::mutex> lock(g_mutex);
         settle_race("session.end");
+        // a session nobody drove is over: the race that waited counts. After a restart (1) it goes on waiting: the
+        // highlights again, the race again, or the next session
+        if (e->a != 1)
+            count_held("nobody drove it again");
     });
     // A restart fires race.start again with no session.end before it.
     events::on("race.start").after([](std::span<const std::byte>, const events::Context &) {
         std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_playback.on())
+            return; // the highlights show the start again
         g_session_kind = 2; // the Time Trial mark stays: a race start never makes one a race
         arm();
         g_race_running = true;
@@ -654,6 +847,7 @@ SWOFTY_REGISTER
         }
         forget_results();
         g_race_session = false;
+        g_in_session = false;
         stop();
     });
 }

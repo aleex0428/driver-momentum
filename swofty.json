@@ -2,9 +2,9 @@
   "schema_version": 1,
   "id": "alexs.driver-momentum",
   "name": "Driver Momentum",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "author": "Alex Sánchez",
-  "description": "AI drivers have a weekend form that follows their season: hot streaks and slumps from their results in Driver Career and My Team, veterans steadier than rookies, and a thermal Form Guide (F6). Based on msyeett's Driver Form.",
+  "description": "AI drivers have a weekend form that follows their season, and a hand in the wet that shows when it rains. Hot streaks, slumps and rain masters, on a small thermal Form Guide. Based on msyeett's Driver Form.",
   "license": "MIT",
   "repository": "https://github.com/aleex0428/driver-momentum",
   "icon": "icons/driver-momentum.png",
@@ -14,7 +14,7 @@
   "category": "ai",
   "compat": {
     "game": "f1_25",
-    "launcher": ">=1.10.21",
+    "launcher": ">=1.13.51",
     "platforms": [
       "steam"
     ]
@@ -58,7 +58,8 @@
         }
       ],
       "default": "normal",
-      "binds": "native"
+      "binds": "native",
+      "section": "Form"
     },
     {
       "id": "momentum",
@@ -84,13 +85,60 @@
         }
       ],
       "default": "normal",
+      "binds": "native",
+      "section": "Form"
+    },
+    {
+      "id": "rain",
+      "type": "choice",
+      "section": "Form",
+      "label": "Rain",
+      "description": "How much each driver's hand in the wet counts when the track is wet: some shine and some are lost. Off, the weekend's form alone.",
+      "values": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "light",
+          "label": "Light"
+        },
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "strong",
+          "label": "Strong"
+        }
+      ],
+      "default": "normal",
+      "binds": "native"
+    },
+    {
+      "id": "bad_patches",
+      "type": "toggle",
+      "label": "Bad patches and mistakes",
+      "description": "Drivers sometimes lose time for a while, make a sudden mistake, or find some pace, depending on their form.",
+      "default": true,
+      "binds": "native",
+      "section": "Form"
+    },
+    {
+      "id": "panel_key",
+      "type": "keybind",
+      "section": "Form Guide",
+      "label": "Form Guide key",
+      "description": "Opens the Form Guide in a session. Tap for the next page, hold to close. The game still gets the button, so pick one it does not use. The mouse wheel does not work.",
+      "default": "key.117",
+      "in_session": true,
       "binds": "native"
     },
     {
       "id": "guide_key",
       "type": "choice",
-      "label": "Form Guide key",
-      "description": "The key that opens and closes the Form Guide panel during a session. Pick another if an addon of yours uses F6.",
+      "label": "Form Guide key (until 0.2.1)",
+      "description": "The key picked before 0.3.0. It stays in use until another one is picked.",
       "values": [
         {
           "value": "f6",
@@ -118,51 +166,55 @@
         }
       ],
       "default": "f6",
-      "binds": "native"
+      "binds": "native",
+      "visible_when": false
     },
     {
-      "id": "guide_size",
-      "type": "choice",
-      "label": "Form Guide size",
-      "description": "How big the Form Guide is on screen. The compact strip and the reminder are placed and sized in the game's HUD editor.",
-      "values": [
-        {
-          "value": "small",
-          "label": "Small"
-        },
-        {
-          "value": "normal",
-          "label": "Normal"
-        },
-        {
-          "value": "large",
-          "label": "Large"
-        }
-      ],
-      "default": "normal",
-      "binds": "native"
-    },
-    {
-      "id": "guide_hint",
+      "id": "guide_wheel",
       "type": "toggle",
-      "label": "Form Guide reminder",
-      "description": "At the first session of each weekend, a tab slides out of the screen edge for a few seconds with the key that opens the Form Guide.",
-      "default": true,
+      "section": "Form Guide",
+      "label": "Form Guide on a wheel",
+      "description": "Use a button of your steering wheel too. Set it with the next option.",
+      "default": false,
+      "in_session": true,
+      "binds": "native"
+    },
+    {
+      "id": "set_wheel",
+      "type": "action",
+      "section": "Form Guide",
+      "label": "Set wheel button",
+      "description": "Then hold the wheel button you want for a second. The d-pad of a wheel does not count.",
+      "in_session": true,
+      "visible_when": {
+        "option": "guide_wheel",
+        "equals": true
+      },
       "binds": "native"
     },
     {
       "id": "guide_compact",
       "type": "toggle",
-      "label": "Compact view on track",
-      "description": "While the Form Guide is closed, a small strip shows three drivers: in a race the cars ahead and behind you and your teammate, otherwise who is most and least in form. Move it in the game's HUD editor.",
+      "label": "Strip on track",
+      "description": "While the Form Guide is closed, three drivers: in a race the cars ahead and behind you and your team-mate, otherwise the most and least in form. Move or resize it in the HUD editor.",
       "default": true,
-      "binds": "native"
+      "binds": "native",
+      "section": "Form Guide"
+    },
+    {
+      "id": "guide_hint",
+      "type": "toggle",
+      "label": "Form Guide reminder",
+      "description": "At the first session of each weekend, a card shows the key for a few seconds.",
+      "default": true,
+      "binds": "native",
+      "section": "Form Guide"
     },
     {
       "id": "guide_motion",
       "type": "choice",
       "label": "Form Guide motion",
-      "description": "Reduced drops the slide, the scan line and the flashing; live moments stay as fixed marks.",
+      "description": "Reduced drops the fade as the Form Guide and its reminder come and go.",
       "values": [
         {
           "value": "full",
@@ -174,7 +226,8 @@
         }
       ],
       "default": "full",
-      "binds": "native"
+      "binds": "native",
+      "section": "Form Guide"
     },
     {
       "id": "form_board",
@@ -182,15 +235,8 @@
       "label": "In form / Out of form toasts",
       "description": "After the first lap, name the drivers who are in form and out of form, and in a career those on a hot streak or in a slump. Off by default.",
       "default": false,
-      "binds": "native"
-    },
-    {
-      "id": "bad_patches",
-      "type": "toggle",
-      "label": "Bad patches and mistakes",
-      "description": "Drivers sometimes lose time for a while, make a sudden mistake, or find some pace, depending on their form.",
-      "default": true,
-      "binds": "native"
+      "binds": "native",
+      "section": "Notifications"
     },
     {
       "id": "messages_practice",
@@ -220,7 +266,8 @@
         }
       ],
       "default": "none",
-      "binds": "native"
+      "binds": "native",
+      "section": "Notifications"
     },
     {
       "id": "messages_qualifying",
@@ -250,7 +297,8 @@
         }
       ],
       "default": "none",
-      "binds": "native"
+      "binds": "native",
+      "section": "Notifications"
     },
     {
       "id": "messages_race",
@@ -280,7 +328,8 @@
         }
       ],
       "default": "none",
-      "binds": "native"
+      "binds": "native",
+      "section": "Notifications"
     },
     {
       "id": "toast_mistakes",
@@ -288,7 +337,8 @@
       "label": "Show mistakes",
       "description": "\"MISTAKE\" toasts. Needs a Messages setting above None.",
       "default": true,
-      "binds": "native"
+      "binds": "native",
+      "section": "Notifications"
     },
     {
       "id": "toast_struggling",
@@ -296,7 +346,8 @@
       "label": "Show struggling",
       "description": "\"STRUGGLING\" toasts. Needs a Messages setting above None.",
       "default": true,
-      "binds": "native"
+      "binds": "native",
+      "section": "Notifications"
     },
     {
       "id": "toast_charge",
@@ -304,7 +355,8 @@
       "label": "Show on a charge",
       "description": "\"ON A CHARGE\" toasts. Needs a Messages setting above None.",
       "default": true,
-      "binds": "native"
+      "binds": "native",
+      "section": "Notifications"
     },
     {
       "id": "toast_places",
@@ -312,7 +364,8 @@
       "label": "Show place changes",
       "description": "\"UP\" and \"DOWN\" PLACES toasts. Needs a Messages setting above None.",
       "default": true,
-      "binds": "native"
+      "binds": "native",
+      "section": "Notifications"
     },
     {
       "id": "toast_pits",
@@ -320,7 +373,8 @@
       "label": "Show pit stops",
       "description": "\"IN THE PITS\" toasts. Needs a Messages setting above None.",
       "default": true,
-      "binds": "native"
+      "binds": "native",
+      "section": "Notifications"
     }
   ],
   "operations": {
@@ -329,7 +383,11 @@
     ],
     "native": [
       {
-        "dll": "native/driver_momentum.dll"
+        "dll": "native/driver_momentum.dll",
+        "files": [
+          "data/",
+          "native/include/LICENSE-SDK"
+        ]
       }
     ]
   }

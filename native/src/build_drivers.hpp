@@ -86,6 +86,33 @@ inline double milliseconds_since(Clock::time_point start)
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
+// 0.3.0: each driver's hand in the wet, from the career's own roll (a Grand Prix's: its weekend's), evened out over the grid
+inline bool g_hands_blind = false; // dealt before the drivers' ratings were read: dealt again once they are
+inline void give_hands()
+{
+    if (!g_book.rain) {
+        g_book.rain = std::max<uint32_t>(1u, uint32_t(g_random()));
+        save_book("the drivers' hands in the wet");
+    }
+    std::vector<rain::Dealt> hands;
+    std::vector<Driver *> whose;
+    g_hands_blind = ratings::reading();
+    for (Driver &driver : g_drivers) {
+        driver.hand = 0;
+        const bool human = g_context_humans.count(driver.car) || g_player_cars.count(driver.car);
+        if (!driver.verified || human)
+            continue;
+        if (driver.ratings.experience < 0)
+            driver.ratings = ratings::of(driver.stat_id);
+        const std::string label = ratings::label_of(driver.stat_id);
+        hands.push_back({rain::raw_hand(label, driver.ratings, g_book.rain, driver.stat_id), rain::specialist(label)});
+        whose.push_back(&driver);
+    }
+    rain::even_out(hands);
+    for (size_t i = 0; i < hands.size(); i++)
+        whose[i]->hand = hands[i].hand;
+}
+
 // Gives every driver their form for the weekend: the book's when it is this weekend's, else a new roll from each
 // driver's streak, regularity and the dice. A driver who joins mid weekend gets one without changing the others.
 inline void give_weekend_forms()
@@ -98,6 +125,8 @@ inline void give_weekend_forms()
     if (key != g_book.weekend || stale) {
         g_book.weekend = key;
         g_book.weekend_time = now;
+        if (g_career.empty())
+            g_book.rain = 0; // a Grand Prix's hands are its weekend's
         momentum::roll_weekend(g_book, entrants, g_level, g_random);
         log("[driver-momentum] new weekend '%s' (%s, momentum %s, %zu record(s))", key.c_str(),
             g_career.empty() ? "Grand Prix" : "career", momentum::name_of(g_level), g_book.records.size());
@@ -112,6 +141,7 @@ inline void give_weekend_forms()
         auto found = driver.verified ? g_book.forms.find(driver.stat_id) : g_book.forms.end();
         driver.form = found != g_book.forms.end() ? found->second : 0.0f;
     }
+    give_hands();
 }
 
 // The team of a car: the event context's (careers), else the badge the live state shows.
@@ -255,9 +285,9 @@ inline bool build()
     log("[driver-momentum] %zu drivers, %.1f s a lap at full form, session kind %d, messages %s", g_drivers.size(),
         double(g_strength.seconds), g_session_kind, level.c_str());
     for (const Driver &driver : g_drivers) {
-        log("[driver-momentum] car %u %s (stat %u%s, team '%s'): form %+.2f, regularity %.2f", driver.car,
+        log("[driver-momentum] car %u %s (stat %u%s, team '%s'): form %+.2f, regularity %.2f, in the wet %+.2f", driver.car,
             driver.label.c_str(), unsigned(driver.stat_id), driver.verified ? "" : ", unknown", driver.team.c_str(),
-            double(driver.form), double(driver.regularity));
+            double(driver.form), double(driver.regularity), double(driver.hand));
     }
     log("[driver-momentum] grid built in %.1f ms: cars %.1f, names %.1f (%zu without a game name), weekend %.1f",
         milliseconds_since(start), std::chrono::duration<double, std::milli>(cars_done - start).count(),

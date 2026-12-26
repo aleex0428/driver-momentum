@@ -326,6 +326,8 @@ std::string to_text(const Book &book)
     out << "time " << book.weekend_time << '\n';
     out << "scored " << (book.weekend_scored ? 1 : 0) << '\n';
     out << "races " << book.races << '\n';
+    if (book.rain) // 0.3.0; an older version leaves a line it doesn't know alone
+        out << "rain " << book.rain << '\n';
     for (const std::string &key : book.counted)
         out << "counted " << token(key) << '\n';
     for (const auto &[stat, form] : book.forms) {
@@ -417,6 +419,8 @@ ReadStatus read_text(std::string_view text, Book &book)
             book.weekend_scored = scored != 0;
         } else if (word == "races") {
             bad = !(fields >> book.races);
+        } else if (word == "rain") {
+            bad = !(fields >> book.rain);
         } else if (word == "counted") {
             book.counted.push_back(untoken(rest));
         } else if (word == "form") {

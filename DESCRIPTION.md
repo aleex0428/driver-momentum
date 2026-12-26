@@ -13,19 +13,24 @@ AI drivers have a weekend form, and in **Driver Career** and **My Team** that fo
 - Veterans' form swings less than rookies', from the game's experience and awareness ratings.
 - Each career remembers its streaks and every driver's last five results.
 
+### Rain
+- Every AI driver has a hand in the wet. When the track gets wet some shine and some are lost, and the order changes; as it dries, it goes back.
+- Recognised rain specialists always have a good one. The rest depends on their experience and on your career.
+- More mistakes in the wet, and a **Rain** setting to choose how much it counts.
+
 ### Form Guide
-- A drawer that reads the grid like a thermal camera: every driver's heat index from -100 to +100 on a thermometer, the time a lap it is worth, the grid's heat as an equaliser, and the hottest and coldest driver.
-- In a career, each driver's trend over their last five races as a line, and those results as cells coloured by how hot they were.
-- HOT STREAK, SLUMP, FLYING, STRUGGLING, STEADY and ERRATIC tags, and live ON A CHARGE, LOSING TIME and MISTAKE marks during the race.
-- It doesn't take the keys from the game: drive with it open. Three sizes.
-- A compact strip on track with the drivers around you, placed in the game's own HUD editor.
+- Small and made to read at speed. In a race it opens on the cars around you, with the gap and their form.
+- Tap the key for the whole grid, a page at a time: form, last five races and rain. Hold it to close.
+- A strip on track with the drivers around you while it is closed.
+- Move and resize everything in the game's own HUD editor. It doesn't take the keys from the game.
 
 ### Settings
 Find these in **ADDON SETTINGS**.
 - **Form strength**: Off, Subtle (about 0.8 s a lap either way), Normal (1.5 s), Wild (2.2 s) or Chaos (3.5 s).
 - **Momentum**: how much the streak counts in a career. Off is a fresh roll every weekend, like Driver Form.
-- **Form Guide key**: F6, F5, F9, F10, F11 or None. **Form Guide size**: Small, Normal or Large.
-- **In form / Out of form toasts**, **Bad patches and mistakes**, and how often the race **Messages** show. Everything on screen except the Form Guide and its reminder is off by default.
+- **Rain**: Off, Light, Normal or Strong.
+- **Form Guide key**: any key, mouse, pad or wheel button. F6 by default.
+- **In form / Out of form toasts**, **Bad patches and mistakes**, and how often the race **Messages** show. Notifications are off by default.
 
 ### Works with
 - Silly Season and other career addons. Drivers added by other addons get a form too.

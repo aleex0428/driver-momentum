@@ -16,7 +16,10 @@
 #include "../src/ai_writes.hpp"
 #include "../src/build_drivers.hpp"
 #include "../src/ownership.hpp"
+#include "../src/patches.hpp"
+#include "../src/playback.hpp"
 #include "../src/results.hpp"
+#include "../src/seen_line.hpp"
 
 #include <cmath>
 #include <cstdarg>
@@ -505,6 +508,144 @@ void context_identities(swofty::fake::Live &live)
     g_context_entrants.clear();
 }
 
+// 0.3.0: the game ends the race's session as a restart when the player opens the highlights: that race was lost
+void highlights(swofty::fake::Live &live)
+{
+    {   // what is a playback: a session that loads passes 0.04 s through a replay state, and a flashback has one too
+        Playback p;
+        for (int i = 0; i < 3; i++)
+            p.step(1.0 / 60, false, true);
+        for (int i = 0; i < 600; i++)
+            p.step(1.0 / 60, false, false);
+        check(!p.on() && !p.drove(), "a session that loads is no playback");
+        p.step(1.0 / 60, true, false);
+        for (int i = 0; i < 600; i++)
+            p.step(1.0 / 60, false, true);
+        check(!p.on() && p.drove(), "nor is a flashback's replay");
+        p.reset();
+        p.step(5.0, false, true);
+        check(!p.on(), "nor one long frame while it loads");
+        for (int i = 0; i < 60; i++)
+            p.step(1.0 / 60, false, true);
+        check(p.on(), "the highlights are");
+        p.step(1.0 / 60, true, false);
+        check(!p.on() && p.drove(), "until somebody drives");
+    }
+    make_grid(live);
+    g_book_file.clear();
+    load_book("highlights-career");
+    g_weekend_hint = "round:3:1";
+    give_weekend_forms();
+    auto race = [&](std::vector<uint32_t> order) {
+        g_race_session = true;
+        live_race(live, order, {});
+        watch_results();
+        close_race(1); // "a restart"
+    };
+    race({0, 2, 1, 3, 4, 5});
+    check(g_book.races == 0 && g_held.due, "the race waits until what follows is known");
+    count_held("the highlights are over");
+    check(g_book.races == 1 && !g_held.due && rec(10).recent[0] == 1, "after its highlights it counts, once");
+    count_held("again");
+    check(g_book.races == 1, "and never twice");
+    g_weekend_hint = "round:3:2";
+    give_weekend_forms();
+    race({1, 0, 2, 3, 4, 5});
+    settle_held(); // somebody drives that weekend: a real restart
+    check(!g_held.due && g_book.races == 1, "a race run again waits no more");
+    race({2, 0, 1, 3, 4, 5});
+    count_held("the highlights are over");
+    check(g_book.races == 2 && rec(12).recent[0] == 1 && rec(11).recent[0] != 1, "a race run again: only the second one happened");
+    race({3, 0, 1, 2, 4, 5});
+    load_book("another-career");
+    count_held("the highlights are over");
+    check(g_book.races == 0 && !g_held.due, "a held race never goes to another career's book");
+    // the career's first save gives it its own id between the flag and the highlights
+    load_book("wet-career:new1");
+    g_weekend_hint = "round:1:1";
+    give_weekend_forms();
+    race({0, 1, 2, 3, 4, 5});
+    follow_career("wet-career");
+    held_follows("wet-career:new1", g_career);
+    count_held("the highlights are over");
+    check(g_career == "wet-career" && g_book.races == 1, "a new career's first race counts under its own id");
+    // straight from the highlights to the next round
+    g_weekend_hint = "round:1:2";
+    give_weekend_forms();
+    race({0, 1, 2, 3, 4, 5});
+    g_weekend_hint = "round:1:3";
+    settle_held();
+    check(g_book.races == 2, "driving another weekend counts it");
+    // a sprint's weekend goes on; without a round, the track tells
+    g_held.sprint = true;
+    g_held_weekend = "round:1:3";
+    check(!held_run_again("round:1:3", "", int(events::SessionType::race)) && held_run_again("round:1:3", "", int(events::SessionType::sprint)) &&
+              held_run_again("round:1:3", "", int(events::SessionType::practice)),
+          "after a sprint its race is the weekend going on, and its sprint is not");
+    g_held.sprint = false;
+    g_held_track = "monza";
+    check(held_run_again("track:Monza", "monza", 2) && !held_run_again("track:Spa", "spa", 2) && !held_run_again("round:1:4", "monza", 2),
+          "the same weekend: its round, else its track");
+    g_held = RaceToCount{};
+    g_race_session = false;
+}
+
+// 0.3.0: the rain, from the track's water to the levers
+void the_rain(swofty::fake::Live &live)
+{
+    make_grid(live);
+    g_book_file.clear();
+    load_book("rain-career:new1");
+    g_weekend_hint = "round:4:1";
+    give_weekend_forms();
+    const uint32_t roll = g_book.rain;
+    std::vector<float> hands;
+    float sum = 0;
+    for (const Driver &d : g_drivers)
+        hands.push_back(d.hand), sum += d.hand;
+    check(roll != 0 && std::fabs(sum) < 1e-3f && g_drivers[5].hand == 0, "the hands add up to nothing, and yours has none");
+    g_book = momentum::Book{};
+    g_book_file.clear();
+    load_book("rain-career:new1");
+    follow_career("rain-career");
+    g_weekend_hint = "round:4:2";
+    give_weekend_forms();
+    bool same = g_book.rain == roll;
+    for (size_t i = 0; i < hands.size(); i++)
+        same = same && std::fabs(g_drivers[i].hand - hands[i]) < 1e-6f;
+    check(same, "a career's hands stay with it: another weekend, a reload and its own id");
+
+    strength_of("normal", g_strength);
+    g_rain = rain::Level::normal;
+    g_water.reset();
+    Driver &d = g_drivers[0];
+    d.form = 0.8f;
+    d.hand = -0.6f;
+    const Levers dry = levers_of(d);
+    check(std::fabs(dry.grip - (1 + 1.5f * 1.2f / 90)) < 1e-5f && std::fabs(dry.power - dry.grip) < 1e-5f && form_now(d) == 0.8f,
+          "in the dry a form is what 0.2.1 made of it");
+    g_water.step(0.5, 0.9f);
+    check(g_water.wet() == 1 && std::fabs(form_now(d) - (0.8f * 0.7f - 0.6f * 0.7f)) < 1e-5f, "soaked: less of the form, and the hand");
+    d.form = d.hand = 0.7f;
+    const Levers wet = levers_of(d);
+    const float gain = 0.98f * 1.5f / 90 * 3;
+    check(std::fabs(wet.power - (1 + gain)) < 1e-4f, "and the power carries the grip's half too");
+    g_rain = rain::Level::off;
+    check(form_now(d) == 0.7f && std::fabs(levers_of(d).power - (1 + 0.5f * 0.7f * 1.5f / 90 * 3)) < 1e-5f, "with the setting off it is the dry's");
+    g_rain = rain::Level::normal;
+    g_water.reset();
+    g_book_file.clear();
+    load_book(""); // a Grand Prix: its weekend's hands
+    g_weekend_hint = "track:one";
+    give_weekend_forms();
+    const uint32_t one = g_book.rain;
+    give_weekend_forms();
+    const bool kept = g_book.rain == one;
+    g_weekend_hint = "track:two";
+    give_weekend_forms();
+    check(one && kept && g_book.rain != one, "a Grand Prix's hands are its weekend's");
+}
+
 int main(int argc, char **argv)
 {
     g_quiet = !(argc > 1 && std::string(argv[1]) == "verbose");
@@ -515,6 +656,20 @@ int main(int argc, char **argv)
     swofty::api = &api;
     swofty::fake::Live live;
     live.install();
+
+    // ---- the in-game test's "seen" line (tools/humo.py): once per session, only after a real draw ----
+    {
+        SeenLine seen;
+        check(!seen.take(), "seen: nothing before a draw");
+        seen.mark();
+        check(seen.take(), "seen: the first draw is logged");
+        seen.mark();
+        check(!seen.take(), "seen: only once per session");
+        seen.reset();
+        check(!seen.take(), "seen: a new session waits for its own draw");
+        seen.mark();
+        check(seen.take(), "seen: and logs it again");
+    }
 
     // ---- a new career, under its provisional id ----
     make_grid(live);
@@ -701,6 +856,8 @@ int main(int argc, char **argv)
     race_cases(live);
     service(live);
     context_identities(live);
+    highlights(live);
+    the_rain(live);
 
     live.uninstall();
     if (g_failed) {

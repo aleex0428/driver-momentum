@@ -27,18 +27,22 @@ inline void tick_patch(Driver &driver, Clock::time_point now)
         return;
     }
     // Chances per minute; a tick is half a second.
+    const float form = form_now(driver);
     float cold = 0.0f;
-    if (driver.form < -0.3f) {
+    if (form < -0.3f) {
         cold = 1.0f;
     }
     float warm = 0.0f;
-    if (driver.form > 0.3f) {
+    if (form > 0.3f) {
         warm = 1.0f;
     }
     float middle = 1.0f - cold - warm;
     float moment_chance = cold * 0.5f + middle * 0.06f + warm * 0.02f;
     float bad_chance = cold * 0.25f + middle * 0.03f + warm * 0.01f;
     float hot_chance = warm * 0.20f + middle * 0.03f;
+    // 0.3.0: more mistakes in the wet, most of them from the drivers who are lost in it
+    if (g_rain != rain::Level::off)
+        moment_chance *= 1.0f + g_water.wet() * (driver.hand <= rain::kWeak ? 1.5f : driver.hand >= rain::kGood ? 0.2f : 0.8f);
     float roll = random_between(0, 1) * 120.0f;
     float seconds = 0;
     if (roll < moment_chance) {
@@ -64,7 +68,7 @@ inline void tick_patch(Driver &driver, Clock::time_point now)
         kind = "bad patch";
     }
     log("[driver-momentum] %s %s for %.0f s (form %+.2f)", driver.label.c_str(), kind, double(seconds),
-        double(driver.form));
+        double(form));
 }
 
 } // namespace driver_form

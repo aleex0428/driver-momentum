@@ -95,6 +95,7 @@ struct Book {
     std::map<uint16_t, float> forms;    // this weekend's form, by stat id
     std::map<uint16_t, Record> records; // careers only
     int races = 0;                      // races counted in this career
+    uint32_t rain = 0;                  // 0.3.0: the roll of the drivers' hands in the wet (rain.hpp); 0 not rolled yet
 };
 
 // Rolls a new weekend's forms for the grid. With Level::off, the original Driver Form's roll.

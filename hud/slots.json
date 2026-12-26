@@ -1,13 +1,18 @@
 {
   "hud.slot": {
+    "panel": {
+      "name": "Form Guide",
+      "rect": [0.83125, 0.1037, 0.15625, 0.6019],
+      "anchor": "right"
+    },
     "strip": {
       "name": "Driver Momentum",
-      "rect": [0.8734, 0.24, 0.1266, 0.0981],
+      "rect": [0.8646, 0.24, 0.1229, 0.0907],
       "anchor": "right"
     },
     "hint": {
       "name": "Form Guide reminder",
-      "rect": [0.8438, 0.66, 0.1562, 0.05],
+      "rect": [0.8438, 0.66, 0.1437, 0.05],
       "anchor": "right"
     }
   }

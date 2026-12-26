@@ -4,11 +4,14 @@
 //
 //   model_test.exe [careers] [seasons]
 #include "../src/momentum.hpp"
+#include "../src/guide_key.hpp"
+#include "../src/rain.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <map>
 #include <random>
 #include <string>
@@ -381,6 +384,121 @@ void behaviours()
 
 } // namespace
 
+// 0.3.0: the rain
+void the_rain()
+{
+    rain::Water w;
+    w.step(0.5, std::nullopt);
+    check(!w.known() && w.wet() == 0, "without a reading the track is dry");
+    w.step(0.5, 0.0f);
+    float before = 0, most = 0;
+    int steps = 0;
+    while (w.water() < 1 && steps < 200) {
+        w.step(0.5, 1.0f);
+        most = std::max(most, w.water() - before);
+        before = w.water();
+        ++steps;
+    }
+    check(steps >= 39 && steps <= 41 && most < 0.026f, "a shower takes 20 s to soak the track for us, with no jump", steps);
+    w.step(0.5, std::numeric_limits<float>::quiet_NaN());
+    check(w.water() == 1, "a reading that is no number is left out");
+    rain::Water edge; // a reading that hovers between two steps
+    edge.step(0.5, 0.36f);
+    int moves = 0;
+    float at = edge.wet();
+    for (int i = 0; i < 100; i++) {
+        edge.step(0.5, i % 2 ? 0.355f : 0.37f);
+        moves += edge.wet() != at;
+        at = edge.wet();
+    }
+    check(moves <= 1, "a reading that hovers doesn't move the levers back and forth", moves);
+    for (int stars : {0, 5, 7, 12, 19}) { // what the grid's hands come to
+        bool good = true, even = true;
+        for (uint32_t seed = 1; seed <= 400; seed++) {
+            std::vector<rain::Dealt> grid;
+            for (int i = 0; i < 19; i++)
+                grid.push_back({rain::raw_hand(i < stars ? "max_verstappen" : "", {85, 85}, seed, uint32_t(i)), i < stars});
+            rain::even_out(grid);
+            float sum = 0;
+            for (const rain::Dealt &d : grid) {
+                sum += d.hand;
+                good = good && (!d.keeps || d.hand >= rain::kGood) && d.hand >= -1 && d.hand <= 1;
+            }
+            even = even && std::fabs(sum) < 1e-3f;
+        }
+        check(even, "the hands add up to nothing", stars);
+        if (stars <= 7)
+            check(good, "and a specialist's is always a good one", stars);
+    }
+    rain::Water damp;
+    damp.step(0.5, 0.09f);
+    check(damp.wet() == 0, "a damp track is still dry for the form");
+    for (float form : {-1.0f, -0.3f, 0.0f, 0.8f})
+        for (rain::Level l : {rain::Level::off, rain::Level::light, rain::Level::normal, rain::Level::strong}) {
+            check(rain::form_in(form, 0.7f, 0, l) == form, "in the dry the form is the weekend's");
+            const float wet = rain::form_in(form, 0.7f, 1, l);
+            check(wet >= -1 && wet <= 1 && (l == rain::Level::off ? wet == form : true), "in the wet it stays within -1 .. +1");
+        }
+    check(rain::specialist("max_verstappen") && rain::specialist("sw22_vettel") && !rain::specialist("sw22_schumacher") &&
+              !rain::specialist("bruno_senna") && !rain::specialist("sw12_bruno_senna") && !rain::specialist(""),
+          "the specialists, by their whole name");
+    // over many careers: hands spread, most near the middle, specialists always good, veterans a little better
+    int good = 0, weak = 0, n = 0;
+    float veteran = 0, rookie = 0, lowest = 1;
+    for (uint32_t seed = 1; seed <= 400; ++seed)
+        for (uint32_t stat = 0; stat < 20; ++stat) {
+            const float h = rain::raw_hand("", momentum::Ratings{}, seed, stat);
+            good += h >= rain::kGood, weak += h <= rain::kWeak, ++n;
+            veteran += rain::raw_hand("", momentum::Ratings{95, 92}, seed, stat);
+            rookie += rain::raw_hand("", momentum::Ratings{50, 60}, seed, stat);
+            lowest = std::min(lowest, rain::raw_hand("lewis_hamilton", momentum::Ratings{95, 92}, seed, stat));
+        }
+    check(good > n * 0.08 && good < n * 0.25 && weak > n * 0.08 && weak < n * 0.25, "about one in six is good, and one in six weak", double(good) / n);
+    check((veteran - rookie) / float(n) > 0.25f && lowest >= 0.65f, "experience helps, and a specialist is always good", (veteran - rookie) / n);
+    // the book keeps the roll, and one without it (0.2.1's) still reads
+    momentum::Book b;
+    b.career = "c";
+    b.weekend = "w";
+    b.rain = 4000000000u;
+    momentum::Book back;
+    check(momentum::read_text(momentum::to_text(b), back) == momentum::ReadStatus::ok && back.rain == b.rain, "the book keeps the roll");
+    b.rain = 0;
+    check(momentum::to_text(b).find("rain") == std::string::npos && momentum::read_text(momentum::to_text(b), back) == momentum::ReadStatus::ok && back.rain == 0,
+          "a book of 0.2.1 reads as it was");
+}
+
+// 0.3.0: the overlay's key
+void the_key()
+{
+    using namespace driver_form::guide;
+    check(key_of("key.117", "f9").code == 0x78 && key_of("", "f9").code == 0x78, "the key picked before 0.3.0 stays");
+    check(key_of("key.117", "f6").code == 0x75 && key_of("", "").code == 0x75, "F6 by default");
+    check(key_of("key.117", "f9", true).code == 0x75 && key_of("key.117", "off", true).code == 0x75, "once it has moved, F6 can be picked again");
+    check(key_of("key.117", "off").kind == Binding::None && key_of("none", "f9").kind == Binding::None, "and none is none");
+    check(key_of("pad.ls", "f9").kind == Binding::Pad && key_of("wheel.up", "f6").kind == Binding::None, "a new pick wins; the mouse's wheel can't be one");
+    check(key_name(key_of("key.120", ""), -1) == "F9" && key_name(key_of("pad.ls", ""), -1) == "LS" && key_name(key_of("key.75", ""), -1) == "K" &&
+              key_name(Binding{}, 11) == "WHEEL 12" && key_name(Binding{}, -1).empty(),
+          "its name on the screen");
+    check(key_name(key_of("key.37", ""), -1) == "LEFT" && key_name(key_of("mouse.x1", ""), -1) == "MOUSE 4" && key_name(key_of("key.255", ""), -1) == "KEY 255",
+          "the others too");
+    KeyPress k;
+    check(k.frame(true, true, 0) == KeyPress::press && k.frame(false, true, 0.2) == KeyPress::none && k.frame(false, false, 0.3) == KeyPress::tap, "a tap");
+    check(k.frame(true, true, 1) == KeyPress::press && k.frame(false, true, 1.5) == KeyPress::hold && k.frame(false, true, 3) == KeyPress::none &&
+              k.frame(false, false, 4) == KeyPress::none,
+          "a hold, once, and letting go does nothing more");
+    k.frame(true, true, 5);
+    k.done(); // it opened the panel
+    check(k.frame(false, true, 9) == KeyPress::none && k.frame(false, false, 10) == KeyPress::none, "the press that opens neither closes nor turns the page");
+    check(k.frame(true, false, 11) == KeyPress::tap && k.frame(false, false, 11.1) == KeyPress::none, "a press shorter than a frame is a tap");
+    WheelLearn w;
+    w.start(0);
+    check(!w.frame(1u << 3, 0) && !w.frame(1u << 3, 2) && !w.frame(0, 2.1) && !w.frame(1u << 7, 3), "a button already held isn't learnt");
+    const std::optional<int> got = w.frame(1u << 7, 4.1);
+    check(got && *got == 7 && !w.on(), "the one held alone for a second is");
+    w.start(10);
+    check(!w.frame(0, 26) && !w.on(), "nobody pressed: it gives up");
+}
+
 int main(int argc, char **argv)
 {
     int count = argc > 1 ? std::atoi(argv[1]) : 24;
@@ -389,6 +507,8 @@ int main(int argc, char **argv)
     for (Level level : {Level::off, Level::light, Level::normal, Level::strong})
         careers(level, count, seasons);
     behaviours();
+    the_rain();
+    the_key();
     if (g_failed) {
         std::printf("model_test: %d of %d checks FAILED\n", g_failed, g_checks);
         return 1;

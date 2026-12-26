@@ -36,36 +36,42 @@ shrunk by each driver's regularity.
 Each career keeps its own book: the streaks of every driver and their last five results. A new career's book follows
 it when the game gives it its own save id.
 
-### The Form Guide (new)
-A drawer docked to the right edge of the screen, opened and closed with **F6** (or another key in the settings) in any
-session. It reads the grid like a thermal camera, from ice (cold) to magma (hot):
-- Every driver has a **heat index** for the weekend, from -100 to +100, on a **thermometer**, with the time a lap it is
-  worth.
-- On top, the whole grid's heat as an equaliser, and the **hottest** and the **coldest** driver (in a career, the
-  hottest and coldest run, with their last results).
-- In a career, each driver's **trend**: their last five results drawn as a line, the newest point in the colour of
-  their streak, and the five results as cells coloured by how hot they were (white-hot for a win, R for a
-  retirement).
-- A word when there is something to say: **HOT STREAK**, **SLUMP**, **FLYING**, **STRUGGLING**, **STEADY** or
-  **ERRATIC**. During a race, a driver in a hot spell, a bad patch or a mistake shows it live (**ON A CHARGE**,
-  **LOSING TIME**, **MISTAKE**).
+### The rain (0.3.0)
+Every AI driver has a **hand in the wet**, good, ordinary or weak. As the track gets wet their weekend's form counts less
+and their hand counts more, and back again as it dries; in the dry nothing changes. A short list of recognised specialists
+always has a good one. Everybody else's comes from their experience and awareness and a roll kept with the career (in a
+Grand Prix, with its weekend). The grid's hands add up to nothing: the rain changes the order, it doesn't make the field
+faster. There are more mistakes in the wet, most of them from the weak ones. How much it counts is the **Rain** setting.
 
-The drawer slides out and a scan line reveals the grid. It does not take the mouse or the keys from the game, so you
-can drive with it open. Your car is shown last, marked YOU and NOT CHANGED. At the first session of each weekend a tab
-slides out of the screen's edge for a few seconds with the key.
+### The Form Guide
+It reads the grid like a thermal camera, from ice (cold) to magma (hot), -100 to +100. One key (**F6**, or the one you
+pick): a press opens it, a tap goes to the next page and holding it closes. It takes nothing from the game: drive on with
+it open.
+- **Battle**, first in a race: the two cars ahead of you and the two behind, with the gap, their form and a word: **FLYING**,
+  **HOT STREAK**, **SLUMP**, **RAIN MASTER**, **LOST IN THE RAIN**...
+- **Form:** the whole grid by its form now, with each team's colour. A full drop is a driver good in the wet; an empty one, a
+  weak one. An arrow up is a driver on a charge, an arrow down one losing time and a cross a mistake.
+- **Last 5 races**, in a career: the newest first. R retired, DQ disqualified, NC not classified.
+- **Rain:** the grid by its hand in the wet.
+
+While it is closed, a small **strip** has three drivers: in a race the cars ahead and behind you and your team-mate,
+otherwise the most and the least in form. The Form Guide, the strip and the reminder of the key are in the game's HUD
+editor: move, resize or hide each one there. The Form Guide also opens in the garage and with the game paused; the strip
+and the reminder only show with the race HUD.
 
 ## Settings (ADDON SETTINGS)
 | Setting | Does |
 |---|---|
 | Form strength | Off, Subtle (about 0.8 s a lap either way), Normal (1.5 s), Wild (2.2 s), Chaos (3.5 s) |
 | Momentum | How much the streak counts in a career: Off, Light, Normal (default), Strong |
-| Form Guide key | F6 (default), F5, F9, F10, F11 or None |
-| Form Guide size | Small, Normal (default), Large |
-| Form Guide reminder | The card that names the key at the first session of each weekend. On by default |
-| Compact view on track | While the Form Guide is closed, a small strip with three drivers: in a race the cars ahead and behind you and your teammate, otherwise who is most and least in form. On by default. Move, resize or hide it in the game's HUD editor |
-| Form Guide motion | Full (default) or Reduced: no slide, scan line or flashing; live moments stay as fixed marks |
-| In form / Out of form toasts | After the first lap, name who is in and out of form, and in a career who is on a hot streak or in a slump. Off by default |
+| Rain | How much a driver's hand in the wet counts: Off, Light, Normal (default), Strong |
 | Bad patches and mistakes | On or off |
+| Form Guide key | Any key, mouse or pad button. F6 by default |
+| Form Guide on a wheel, Set wheel button | A button of your steering wheel too: press Set wheel button and hold the one you want for a second |
+| Strip on track | The three drivers on screen while the Form Guide is closed. On by default |
+| Form Guide reminder | The card that names the key at the first session of each weekend. On by default |
+| Form Guide motion | Full (default) or Reduced: no fade |
+| In form / Out of form toasts | After the first lap, name who is in and out of form, and in a career who is on a hot streak or in a slump. Off by default |
 | Messages: Practice, Qualifying, Race | How often notifications may show: None to Ultra. Off by default |
 | Show mistakes, struggling, on a charge, place changes, pit stops | Which notifications you want |
 
@@ -76,7 +82,6 @@ slides out of the screen's edge for a few seconds with the key.
 - **Team Orders**, **AI Driver Behaviour** and other addons that change how the AI drives: they work, but both change
   the same AI, so the effects add up (for example your teammate's pace with Push Now).
 - Drivers added by other addons get a form and a streak like everyone else.
-- Checked on 24 Nov with Swofty Launcher 1.10.35, Silly Season 1.1.51 and Driver Form 0.2.1.
 
 ## For other addons: the driver_momentum.form service
 Copy [`native/include/driver_momentum_api/form.hpp`](native/include/driver_momentum_api/form.hpp) (MIT) and look the
@@ -102,11 +107,12 @@ the races the career's book has counted.
 
 The engine is `native/src/momentum.cpp`: plain C++, no game calls. The rest of `native/src` is Driver Form's plugin
 with the career book (`form_roll.hpp`), the race results (`results.hpp`), the ratings (`ratings.hpp`), the panel
-(`form_guide.hpp`, `ui_kit.hpp`) and the service (in `driver_form.cpp`).
+(`form_guide.hpp`, `guide_key.hpp`, `ui_kit.hpp`), the rain (`rain.hpp`), the highlights (`playback.hpp`) and the service (in `driver_form.cpp`).
 
 ## Credits
 - **Driver Form**: msyeett ([constructor-mods/driver-form](https://github.com/constructor-mods/driver-form), MIT).
 - **Driver Momentum**: Alex Sánchez.
 - **Swofty Launcher** and its SDK: Swofty (MIT).
+- **Letters:** Saira Semi Condensed, by Omnibus-Type (SIL Open Font License, `data/fonts/OFL.txt`).
 
 Unofficial fan addon, not affiliated with or endorsed by EA, Codemasters or Formula 1.
