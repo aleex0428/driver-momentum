@@ -228,11 +228,11 @@ void publish_guide()
 constexpr const char *kWheelFile = "wheel.txt";
 int g_wheel_button = -2; // -2 not read yet, -1 none
 std::string g_key_said;
-// The old setting's keys already moved to the new one, a line each: the options belong to a profile and this file to all of
-// them, so a profile with another old key still gets it moved.
+// Only for a core that can't write the old setting (read_key): the old keys already moved, a line each. The settings belong to a
+// profile and this file to all of them.
 constexpr const char *kMovedFile = "key-moved.txt";
 std::optional<std::string> g_keys_moved; // not read yet
-bool g_key_asked = false;
+int g_key_asked = 0; // 1 the new setting written, 2 the old one put away
 Clock::time_point g_last_key_read;
 
 void read_key()
@@ -255,17 +255,20 @@ void read_key()
             g_keys_moved->clear();
     }
     const std::string line = old + "\n";
-    bool moved = g_keys_moved && ("\n" + *g_keys_moved).find("\n" + line) != std::string::npos;
-    // the player's old key goes into the new setting, so its page says the key in use and F6 can be picked again
-    if (g_keys_moved && !moved && !old.empty() && old != "f6") {
-        if (token != guide::kDefaultKey && !token.empty()) {
-            moved = true;
-            *g_keys_moved += line;
-            storage::write(kMovedFile, *g_keys_moved);
-        } else if (!g_key_asked) {
-            g_key_asked = true;
-            const hub::Result r = hub::set_option("alexs.driver-momentum", "panel_key", guide::old_key(old));
-            log("[driver-momentum] the key picked before 0.3.0 (%s) goes to the new setting: %s", old.c_str(), r == hub::Result::ok ? "ok" : "not now, it stays in use");
+    const bool moved = g_keys_moved && ("\n" + *g_keys_moved).find("\n" + line) != std::string::npos;
+    // the player's old key goes into the new setting, so its page says the key in use; then the old setting goes to its default,
+    // which marks this profile as done and lets F6 be picked again
+    if (!moved && !old.empty() && old != "f6") {
+        const bool there = token != guide::kDefaultKey && !token.empty();
+        if (g_key_asked < (there ? 2 : 1)) {
+            g_key_asked = there ? 2 : 1;
+            const hub::Result r = there ? hub::set_option("alexs.driver-momentum", "guide_key", "f6")
+                                        : hub::set_option("alexs.driver-momentum", "panel_key", guide::old_key(old));
+            log("[driver-momentum] the key picked before 0.3.0 (%s): %s, %s", old.c_str(), there ? "done, its old setting is put away" : "to the new setting", hub::name(r));
+            if (there && r != hub::Result::ok && g_keys_moved) {
+                *g_keys_moved += line;
+                storage::write(kMovedFile, *g_keys_moved);
+            }
         }
     }
     const std::string now = token + "|" + old + "|" + std::to_string(wheel) + "|" + std::to_string(moved);
